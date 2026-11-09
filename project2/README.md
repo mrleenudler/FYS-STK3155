@@ -1,4 +1,4 @@
-# FYS-STK3155 Project 2: Classification and regression with our own neural network
+# FYS-STK3155 Project 2: Classification and regression with a feed-forward neural network
 
 A feed-forward neural network written from scratch, with backpropagation, a
 flexible number of layers and nodes, sigmoid, ReLU, Leaky ReLU, linear and
@@ -12,6 +12,10 @@ descent with RMSprop or Adam), and used for
 - classification of the MNIST handwritten digits, compared with logistic
   regression (the network without hidden layers) and with scikit-learn.
 
+For the regression, the hyperparameters are chosen by 5-fold cross-validation on
+the training points with the one-standard-error rule; for MNIST, on a validation
+set of 10 000 training images. The test sets are used once, at the end.
+
 Author: andreand. The report is `report/main.pdf`.
 
 ## Files
@@ -22,8 +26,8 @@ Author: andreand. The report is `report/main.pdf`.
 | `Code/optim.py` | Update rules from Project 1 (plain, momentum, AdaGrad, RMSprop, Adam), unchanged |
 | `Code/common.py` | Data, design matrix, scaling and OLS from Project 1, unchanged |
 | `Code/main.py` | One function per project part (`part_b` … `part_e`); writes the figures and the logged output |
-| `Code/tests.py` | The backpropagation against `jax.grad`, and a network without hidden layers against the closed-form OLS solution |
-| `Code/results/` | Logged terminal output of each part (`part_b.txt` … `part_e.txt`); the numbers in the report come from these files. The `*.npz` files are cached hyperparameter grids |
+| `Code/tests.py` | The backpropagation against `jax.grad`, and a network without hidden layers against the closed-form OLS solution; writes `results/tests.txt` |
+| `Code/results/` | Logged output of each part (`part_b.txt` … `part_e.txt`) and of the tests (`tests.txt`); the numbers in the report come from these files. The `*.npz` files are cached hyperparameter grids |
 | `Code/figures/` | All figures (PDF) |
 | `report/` | LaTeX source of the report (`main.tex` and the section files) and the compiled PDF |
 | `requirements.txt` | The Python packages needed |
@@ -54,17 +58,16 @@ From the `Code` folder:
 
 ```
 python tests.py          # the two tests, under 30 s
-python main.py           # parts b, c and d: 3-6 min
-python main.py e         # part e (MNIST): 4-8 min
+python main.py           # parts b, c and d: about 4 min with the cached grids
+python main.py e         # part e (MNIST): 4-8 min with the cached grids
 python main.py all       # all parts
 ```
 
 Parts can also be named one by one, for instance `python main.py b c`. The
-hyperparameter grids of parts c, d and e are cached in `Code/results/*.npz`.
-Delete a file to compute its grid again; this adds 3-7 min (c), 4-8 min (d)
-and 8-17 min (e). The run times were measured on two different 2-core cloud
-machines; the lower numbers are from the faster one. On a Windows
-laptop, all parts with all grids recomputed took about 50 min.
+hyperparameter grids of parts b, c, d and e are cached in `Code/results/*.npz`.
+Delete a file to compute its grid again; this adds about 15 min (b), 5-10 min
+(c and d each) and 12-25 min (e). The run times were measured on a 2-core cloud
+machine; a laptop may need up to twice as long.
 
 Every experiment is identified by seeds that fix the data, the splits, the
 initial weights and the order of the minibatches, so all runs are reproducible.
@@ -72,7 +75,7 @@ Only the timings in the logs change from run to run.
 
 ## Use of AI tools
 
-The code was written with Claude (Opus 5.5, claude.ai, October 2026) at level 4
+The code was written with Claude (Opus 5.5 and Sonnet 5.5, claude.ai, October-November 2026) at level 4
 (substantial) in the course's classification; the backpropagation in
 `nn.py` (`NeuralNetwork.compute_gradient`) is our own code from the week 42
 exercises. Each file has an `LLM-assisted` note in its module docstring, and

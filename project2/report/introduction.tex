@@ -1,14 +1,15 @@
 % =====================================================================
 % INTRODUCTION
-% LLM declaration: text level 3; see the appendix "Use of AI/LLM tools".
+% LLM declaration: see the appendix "Use of AI/LLM tools".
 % =====================================================================
 
 \section*{Introduction}
 
-In Project 1 we fitted polynomials to noisy samples of Runge's function, $f(x) = 1/(1 + 25x^2)$ \cite{Runge1901}. The features, the powers $x, x^2, \dots, x^d$, were chosen by us, and the best degree had to be found by testing. A neural network takes the raw input and learns its own features in the hidden layers. The universal approximation theorem says that one hidden layer with enough nodes can approximate any continuous function on a bounded interval as well as we want \cite[Sec.~8.4]{HjorthJensen2026}, but not how to find the weights, or how much data that takes.
+In this project we study regression and classification with an FFNN, implemented from scratch with NumPy \cite{Harris2020}. The work builds upon project 1, where we used linear regression, along with gradient descent (GD) and stochastic gradient descent (SGD), to fit a polynomial to a synthetic data set from the Runge function ($f(x) = 1/(1 + 25x^2)$) \cite{Runge1901}, with added noise. In project 1 we set the features ourselves, as powers of $x$ in the design matrix. A neural network instead takes the raw input, and learns its own features in the hidden layers. The universal approximation theorem tells us that a net with enough nodes can approximate any continuous function \cite[Sec.~8.4]{HjorthJensen2026}, but whether this is easy to achieve, and whether it pays off compared to the methods from project 1, is not given.
 
-We wrote our own feed-forward neural network (FFNN) with backpropagation. It has a flexible number of layers and nodes, a choice of activation function in each layer (sigmoid, ReLU, Leaky ReLU, linear and softmax), the mean squared error or the cross entropy as cost function, and optional $L_1$ or $L_2$ penalties on the weights. It is trained with the gradient-descent code from Project 1: plain gradient descent, and stochastic gradient descent with RMSprop or Adam.
+For the regression, we will compare the FFNN with the ordinary least squares (OLS) solution from project 1, and later with Ridge and Lasso when we add $L_2$ and $L_1$ penalties to the net. 
+For the classification we use the MNIST data set of handwritten digits \cite{LeCun2010MNIST}, where logistic regression serves as the baseline. We also compare our results with \texttt{LogisticRegression} and \texttt{MLPClassifier} as implemented by scikit-learn \cite{Pedregosa2011}.
 
-For regression we used the data sets of Runge's function from Project 1, and compared with the OLS, Ridge and Lasso results there. For classification we used the MNIST data set of handwritten digits \cite{LeCun2010MNIST}, and compared with logistic regression, which is our network without hidden layers, and with scikit-learn \cite{Pedregosa2011}.
+Since the Runge data set has only 100 points, many of the differences we find will be small compared to the uncertainty. We therefore use cross-validation when choosing the hyperparameters, and report the standard error (SE) along with the MSE, so that we can tell which differences are relevant.
 
-The Methods section describes the cost functions and their gradients (part a of the project), the network, backpropagation, the initialisation, the optimisers, the data and how we tested the code. The Results and discussion section follows parts b--e, the Critical evaluation section compares the methods (part f), and the Conclusion sums up. We used NumPy \cite{Harris2020}, JAX \cite{Jax2018} to check our gradients, scikit-learn for splitting data and as a reference, and Matplotlib \cite{Hunter2007} for the figures. The code, the logged output and the figures are on GitHub\footnote{\url{https://github.com/mrleenudler/FYS-STK3155/tree/main/project2}}.
+The code, the logged output and the figures can be found on GitHub\footnote{\url{https://github.com/mrleenudler/fys-stk3155/tree/main/project2}}.

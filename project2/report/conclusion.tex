@@ -1,10 +1,24 @@
 % =====================================================================
 % CONCLUSION
-% LLM declaration: text level 3; see the appendix "Use of AI/LLM tools".
+% LLM declaration: see the appendix "Use of AI/LLM tools".
 % =====================================================================
 
 \section*{Conclusion}
 
-We wrote a feed-forward neural network with backpropagation and checked it against automatic differentiation and the closed-form OLS solution. On Runge's function, one hidden layer of 50 sigmoid nodes was not better than OLS of degree 12, with a median test MSE over ten data sets of 0.0132 against 0.0122. A ReLU network with three hidden layers of 50 nodes, trained with Adam and a small learning rate, reached 0.0093 on the 20 data sets of Project 1, against 0.0133 for Ridge and close to the noise level of 0.0091, mainly by doing better near the edges. The ReLU networks overfitted with depth and the sigmoid networks with more epochs; the sigmoid gradients vanish towards the input by a factor of about 4--5 per layer. The $L_1$ and $L_2$ penalties gave no measurable improvement, since the small learning rate and the fixed number of epochs already prevented overfitting. RMSprop and Adam needed a learning rate 100 times smaller than plain gradient descent and reached low errors in fewer epochs. On MNIST, one hidden layer of 200 ReLU nodes gave a test accuracy of 97.8\,\%, against 92.7\,\% for logistic regression, and most of the remaining errors were between digits that can look alike, such as 4 and 9.
+In this project we have used an FFNN for both regression and classification, after first checking the back propagation against \texttt{jax.grad} and the closed form OLS solution.
 
-The Runge validation and test sets are small, so most differences between architectures and penalties are within the uncertainty. We used a fixed number of epochs, coarse grids and, on MNIST, single runs, whose accuracy varied by up to almost one percentage point between epochs. Cross-validation, early stopping on the validation set and averages over several runs would make the comparisons more reliable.
+For the Runge data, the net with one hidden layer of 50 sigmoid nodes did about as well as OLS of degree 10 on the test set. Larger nets did not seem to do any better. Of the gradient methods, RMSProp and Adam were vastly more effective than plain GD, and the grid search for learning rates vs epochs, combined with cross-validation, turned out to be a good tool to determine both of them. When the nets got deeper and wider, the ReLU nets started to overfit, while the sigmoid nets learned slowly, as the gradients vanished on their way back through the layers. On the 20 data sets from project 1, the ReLU net with three hidden layers did better than Ridge and Lasso, and came close to the level of the noise. The $L_1$ and $L_2$ penalties did not seem to improve on this.
+
+For MNIST, one hidden layer lifted the test accuracy from 92.7\,\% for logistic regression to 97.9\,\%. Most of the remaining errors are between digits that can look alike.
+
+Since our data set for the regression is small, many of the differences we found are within one SE.
+
+\section*{Conclusion}
+
+In this project we have compared a feed-forward neural network with the linear and logistic regression from project 1, after first checking the back propagation against \texttt{jax.grad} and the closed form OLS solution.
+
+The main difference between the two lies in the features. In OLS we chose the features ourselves, as powers of $x$, while the net learns its own features in the hidden layers. For the Runge function, a polynomial already describes the data well, and the net with one hidden layer did about as well as OLS on the test set. A deeper ReLU net did better than Ridge and Lasso on the 20 data sets from project 1, most likely because it does not blow up near the edges the way a polynomial of high degree can. Even so, for a smooth function of one variable we would consider OLS or Ridge the natural first choice, as they are much cheaper and need far less tuning. For MNIST the situation is different, as we don't know in advance which combinations of the pixels matter. Here one hidden layer lifted the test accuracy from 92.7\,\% for logistic regression to 97.9\,\%, which seems well worth the extra training time.
+
+The price of the net is a lot more choices to make. As the cost function is no longer convex, the learning rate, the number of epochs, the architecture and the penalty all had to be searched on validation data, and a grid of two parameters at a time, shown as a heat map, turned out to be a good tool for this. Of the gradient methods, RMSProp and Adam were vastly more effective than plain GD. Overfitting showed up in the same way as for the polynomial degree in project 1, as the gap between the training and validation error grew with the number of parameters. For the net that overfitted, both the $L_1$ and $L_2$ penalties and a smaller learning rate could prevent this, the latter by not letting the net get far enough to fit the noise. For our best results, a smaller learning rate seemed to do the job as well, and the penalties did not improve on that result.
+
+Since our data set for the regression is small, many of the differences we found are within one SE. With real data, where we can't draw new data sets, the difference between the net and OLS would be even harder to establish.

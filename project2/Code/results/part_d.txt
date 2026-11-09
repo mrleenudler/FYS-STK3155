@@ -3,32 +3,35 @@ Part d) L2 and L1 penalties
 ========================================================================
 Network: 3 hidden layers of 50 relu nodes (overfits in part c), linear output, MSE + lambda * sum W^2 (L2) or lambda * sum |W| (L1) over all weights, biases not penalised.
 SGD + Adam, minibatch 16, 1000 epochs. L1 gradient: lambda * sign(W), sign(0) = 0.
+(grid read from results/part_d_grid.npz; delete the file to recompute)
 
-L2: median validation MSE over seeds 42-44 (rows lambda, columns gamma)
+L2: 5-fold CV MSE (rows lambda, columns gamma)
   lambda        1e-04      3e-04      1e-03      3e-03      1e-02
-    0e+00   1.233e-02  1.304e-02  1.398e-02  1.568e-02  1.523e-02
-    1e-06   1.292e-02  1.311e-02  1.424e-02  1.462e-02  1.514e-02
-    1e-05   1.276e-02  1.331e-02  1.304e-02  1.502e-02  1.476e-02
-    1e-04   1.266e-02  1.259e-02  1.272e-02  1.324e-02  1.426e-02
-    1e-03   1.270e-02  1.284e-02  1.298e-02  1.354e-02  1.374e-02
-    1e-02   1.455e-02  1.633e-02  2.174e-02  2.263e-02  2.213e-02
-  best: lambda = 0e+00, gamma = 1e-04, validation MSE 1.233e-02  (lambda = 0 at its best gamma: 1.233e-02)
+    0e+00   1.116e-02  1.325e-02  2.352e-02  2.724e-02  1.522e-02
+    1e-06   1.142e-02  1.303e-02  1.434e-02  1.622e-02  1.441e-02
+    1e-05   1.126e-02  1.268e-02  1.590e-02  1.414e-02  1.573e-02
+    1e-04   1.134e-02  1.211e-02  1.226e-02  1.232e-02  1.332e-02
+    1e-03   1.141e-02  1.116e-02  1.135e-02  1.134e-02  1.199e-02
+    1e-02   1.258e-02  1.407e-02  2.021e-02  2.064e-02  2.121e-02
+  lowest: lambda = 0e+00, gamma = 1e-04, CV MSE 1.116e-02 +- 1.6e-03
+  chosen (one-standard-error rule, largest lambda): lambda = 1e-02, gamma = 1e-04, CV MSE 1.258e-02 +- 1.7e-03  (lambda = 0 at its best gamma: 1.116e-02)
 
-L1: median validation MSE over seeds 42-44 (rows lambda, columns gamma)
+L1: 5-fold CV MSE (rows lambda, columns gamma)
   lambda        1e-04      3e-04      1e-03      3e-03      1e-02
-    0e+00   1.233e-02  1.304e-02  1.398e-02  1.568e-02  1.523e-02
-    1e-06   1.199e-02  1.271e-02  1.382e-02  1.371e-02  1.466e-02
-    1e-05   1.220e-02  1.296e-02  1.248e-02  1.348e-02  1.503e-02
-    1e-04   1.299e-02  1.380e-02  1.316e-02  1.328e-02  1.359e-02
-    1e-03   1.278e-02  1.314e-02  1.405e-02  1.391e-02  1.261e-02
-    1e-02   2.665e-02  2.553e-02  2.108e-02  2.040e-02  2.021e-02
-  best: lambda = 1e-06, gamma = 1e-04, validation MSE 1.199e-02  (lambda = 0 at its best gamma: 1.233e-02)
+    0e+00   1.116e-02  1.325e-02  2.352e-02  2.724e-02  1.522e-02
+    1e-06   1.142e-02  1.292e-02  1.510e-02  1.528e-02  1.495e-02
+    1e-05   1.127e-02  1.219e-02  1.291e-02  1.363e-02  1.382e-02
+    1e-04   1.106e-02  1.177e-02  1.187e-02  1.188e-02  1.339e-02
+    1e-03   1.157e-02  1.102e-02  1.146e-02  1.201e-02  1.201e-02
+    1e-02   3.610e-02  2.027e-02  1.450e-02  2.205e-02  1.404e-02
+  lowest: lambda = 1e-03, gamma = 3e-04, CV MSE 1.102e-02 +- 1.4e-03
+  chosen (one-standard-error rule, largest lambda): lambda = 1e-03, gamma = 3e-04, CV MSE 1.102e-02 +- 1.4e-03  (lambda = 0 at its best gamma: 1.116e-02)
 
 Test MSE on the 20 data sets of Project 1 (seeds 42-61), trained on all 80 points
 method                         lambda   gamma     median   25th-75th percentile
 network relu 3x50, no penalty   0e+00   1e-04  9.315e-03   8.404e-03 - 1.164e-02
-network relu 3x50, L2           0e+00   1e-04  9.315e-03   8.404e-03 - 1.164e-02
-network relu 3x50, L1           1e-06   1e-04  9.564e-03   8.317e-03 - 1.186e-02
+network relu 3x50, L2           1e-02   1e-04  1.079e-02   9.176e-03 - 1.459e-02
+network relu 3x50, L1           1e-03   3e-04  9.499e-03   8.441e-03 - 1.175e-02
 Project 1, OLS   (5-fold CV over degree and lambda)          1.545e-02
 Project 1, Ridge (5-fold CV over degree and lambda)          1.334e-02
 Project 1, Lasso (5-fold CV over degree and lambda)          1.394e-02

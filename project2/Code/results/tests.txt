@@ -1,0 +1,4 @@
+PASS test_gradient_against_jax
+     27 combinations (3 hidden activations x 3 cost functions x no/L2/L1 penalty): largest |backpropagation - jax.grad| = 7.3e-15
+PASS test_linear_network_is_ols
+     largest |W - theta_OLS| = 1.6e-14, |b - mean(y)| = 5.6e-17

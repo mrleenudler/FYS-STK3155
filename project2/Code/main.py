@@ -1,10 +1,10 @@
 """
-FYS-STK3155 Project 2: regression and classification with our own
-feed-forward neural network (nn.py).
+FYS-STK3155 Project 2: regression and classification with a feed-forward
+neural network written from scratch (nn.py).
 
 How to run (from the Code folder, with the Python environment of the README):
 
-    python main.py           parts b, c and d (3 to 6 minutes, depending on the machine)
+    python main.py           parts b, c and d (about 4 minutes with the cached grids)
     python main.py b e       only the named parts
     python main.py all       all parts (part e, MNIST, takes 4 to 8 minutes more)
 
@@ -14,23 +14,25 @@ calls smaller functions, one for each experiment. Every part
   in the report come from these files), and
 - saves its figures as PDF in figures/.
 
-The hyperparameter grids of parts c, d and e take several minutes, so they are
-saved in results/*.npz and read from there the next time. Delete a file to
-compute its grid again.
+The hyperparameter grids of parts b, c, d and e take several minutes, so they
+are saved in results/*.npz and read from there the next time. Delete a file to
+compute its grid again (b: about 15 min, c and d: 5 to 10 min each, e: 12 to 25 min).
 
 Data for the regression (parts b-d) are those of Project 1: n = 100 points of
 Runge's function with noise sigma = 0.1, split 80/20 into training and test
-points (common.split_data). The hyperparameters are chosen on a validation set
-taken from the 80 training points (64 training / 16 validation); the test
-points are only used for the final comparisons with OLS and Project 1.
+points (common.split_data). The hyperparameters are chosen by 5-fold
+cross-validation on the 80 training points, with the one-standard-error rule;
+the test points are only used for the final comparisons with OLS and Project 1.
+For MNIST (part e) 10 000 of the training images are a validation set.
 
 LLM-assisted
 ------------
-Tool: Claude (Opus 5.5, claude.ai, October 2026)
+Tool: Claude (Opus 5.5 and Sonnet 5.5, claude.ai, October-November 2026)
 Role: Wrote the file (level 4): the experiments of each part, the logging and
 the figures, following the project text and the choices discussed with
 andreand (Python scripts instead of notebooks, the Project 1 data and
-benchmark, validation split for the hyperparameters, the two illustrations).
+benchmark, cross-validation with the one-standard-error rule, the grid of
+learning rate against epochs, the MNIST weight illustration).
 Verification: tests.py, and the checks printed by each part.
 """
 
@@ -38,13 +40,15 @@ import sys
 import time
 from pathlib import Path
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LogNorm
-from sklearn.model_selection import train_test_split
+from matplotlib.patches import Rectangle
+from sklearn.model_selection import KFold
 
 from common import design_matrix, fit_ols, mse, runge, split_data
-from nn import NeuralNetwork, accuracy, one_hot, relu, train
+from nn import NeuralNetwork, accuracy, one_hot, train
 
 # ---------------------------------------------------------------------------
 # Settings shared by all parts
@@ -53,7 +57,7 @@ from nn import NeuralNetwork, accuracy, one_hot, relu, train
 SEED = 42            # the data set of Project 1 we use as our main example
 N_MAIN = 100         # number of data points
 SIGMA_MAIN = 0.1     # standard deviation of the noise
-DEGREE_OLS = 12      # lowest test MSE on the seed-42 split in Project 1 (part a)
+DEGREE_OLS = 10      # OLS degree chosen by 5-fold cross-validation in Project 1 (part i)
 
 FIGURE_DIR = Path("figures")
 RESULT_DIR = Path("results")
@@ -138,20 +142,16 @@ def save_figure_tight(fig: plt.Figure, name: str) -> None:
 def runge_data(seed: int = SEED) -> dict[str, np.ndarray]:
     """
     The Project 1 data for one seed:
-    - x_train_full, y_train_full: the 80 training points of Project 1
+    - x_train_full, y_train_full: the 80 training points of Project 1 (the
+                                  hyperparameters are chosen by cross-validation
+                                  on these, see b_folds)
     - x_test, y_test:             the 20 test points of Project 1
-    - x_train, y_train:           64 of the training points, to train on while
-                                  choosing hyperparameters
-    - x_val, y_val:               the other 16 training points (validation)
     The arrays are the raw values, not standardised.
 
     LLM-assisted: Claude, see module docstring.
     """
     x_train_full, x_test, y_train_full, y_test = split_data(N_MAIN, SIGMA_MAIN, seed)
-    x_train, x_val, y_train, y_val = train_test_split(x_train_full, y_train_full, test_size=0.2,
-                                                      random_state=seed)
-    return {"x_train": x_train, "x_val": x_val, "x_train_full": x_train_full, "x_test": x_test,
-            "y_train": y_train, "y_val": y_val, "y_train_full": y_train_full, "y_test": y_test}
+    return {"x_train_full": x_train_full, "x_test": x_test, "y_train_full": y_train_full, "y_test": y_test}
 
 
 def standardise(x: np.ndarray, x_fit: np.ndarray) -> np.ndarray:
@@ -214,147 +214,278 @@ def label(hidden: list[int]) -> str:
 # Part b: the network against OLS on the Runge data; learning rates
 # ---------------------------------------------------------------------------
 
-EPOCHS_B = 1000
+EPOCHS_B = 1000                        # the number of epochs used in parts c and d
+EPOCH_GRID_B = [150, 300, 500, 1000, 2000, 3000, 10000, 20000]   # numbers of epochs tried in part b
 BATCH_B = 16                           # minibatch size for SGD
 GAMMAS_B = np.logspace(-4, 0, 9)       # learning rates 1e-4, 3.2e-4, ..., 1
+K_B = 5                                # folds in the cross-validation of part b
 # The three methods: (name in the report, update rule in optim.py, minibatch size).
 # Minibatch size None means plain gradient descent with all the data in every step.
 METHODS_B = [("GD", "plain", None), ("SGD + RMSprop", "rmsprop", BATCH_B), ("SGD + Adam", "adam", BATCH_B)]
 ARCHITECTURES_B = [[50], [100], [50, 50], [100, 100]]
-SEEDS_B = range(42, 52)                # ten data sets for the repeated comparison
 
 
-def b_learning_rates(data: dict) -> dict[str, float]:
+def b_folds(data: dict) -> list[tuple[np.ndarray, np.ndarray]]:
     """
-    Validation MSE after EPOCHS_B epochs for every learning rate in GAMMAS_B and
-    every method, with one hidden layer of 50 sigmoid nodes. Returns the best
-    learning rate of each method, e.g. {"plain": 0.1, "rmsprop": 0.001, ...}.
+    The K_B folds of the 80 training points: a list of (training indices,
+    validation indices), shuffled with the seed. Every point is a validation
+    point exactly once. The test points are not used.
 
     LLM-assisted: Claude, see module docstring.
     """
-    X_tr = standardise(data["x_train"], data["x_train"])
-    X_val = standardise(data["x_val"], data["x_train"])
-    y_tr = data["y_train"].reshape(-1, 1)
-    ols_val = ols_mse(data["x_train"], data["y_train"], data["x_val"], data["y_val"])
-
-    log(f"\nLearning rates: one hidden layer of 50 sigmoid nodes, linear output, MSE,")
-    log(f"{EPOCHS_B} epochs, minibatch {BATCH_B} for SGD; trained on 64 points, validation MSE on 16.")
-    log(f"OLS degree {DEGREE_OLS} fitted on the same 64 points: validation MSE {ols_val:.3e}")
-    log("gamma      " + "".join(f"{name:>16}" for name, _, _ in METHODS_B))
-
-    # val[i, j]: validation MSE of method i with learning rate j (NaN if it diverged)
-    val = np.full((len(METHODS_B), len(GAMMAS_B)), np.nan)
-    for j, gamma in enumerate(GAMMAS_B):
-        for i, (_, method, batch) in enumerate(METHODS_B):
-            net = regression_network([50])
-            result = train(net, X_tr, y_tr, method, gamma, EPOCHS_B, batch_size=batch, seed=SEED)
-            if not result["diverged"]:
-                val[i, j] = network_mse(net, X_val, data["y_val"])
-        # one row of the table: this learning rate, all methods
-        row = ""
-        for v in val[:, j]:
-            if np.isfinite(v):
-                row += f"{v:16.3e}"
-            else:
-                row += f"{'diverged':>16}"
-        log(f"{gamma:8.1e}   " + row)
-
-    # The best learning rate of each method
-    best = {}
-    for i, (name, method, _) in enumerate(METHODS_B):
-        j = int(np.nanargmin(val[i]))          # index of the lowest validation MSE (NaN ignored)
-        best[method] = float(GAMMAS_B[j])
-        log(f"  best {name}: gamma = {GAMMAS_B[j]:.1e}, validation MSE {val[i, j]:.3e}")
-
-    # Figure: validation MSE against the learning rate, one curve per method
-    fig, ax = plt.subplots(figsize=(5.5, 3.8))
-    for i, (name, _, _) in enumerate(METHODS_B):
-        ax.plot(GAMMAS_B, val[i], marker=MARKERS[i], color=COLOURS[i], label=name)
-    ax.axhline(ols_val, color=GREY, ls="--", lw=1, label=f"OLS, degree {DEGREE_OLS}")
-    y_top = 0.5
-    # Values above the top of the plot (GD at gamma = 1) are written as numbers at the top
-    for i, (name, _, _) in enumerate(METHODS_B):
-        for j in np.flatnonzero(val[i] > y_top):
-            ax.annotate(f"{val[i, j]:.0e}", (GAMMAS_B[j], y_top), xytext=(0, -12), textcoords="offset points",
-                        ha="center", fontsize=7, color=COLOURS[i], annotation_clip=False)
-    ax.set(xscale="log", yscale="log", xlabel=r"Learning rate $\gamma$", ylabel="Validation MSE",
-           ylim=(3e-3, y_top))
-    ax.legend()
-    save_figure(fig, "b_learning_rates")
-    return best
+    return list(KFold(n_splits=K_B, shuffle=True, random_state=SEED).split(data["x_train_full"]))
 
 
-def b_training_curves(data: dict, best: dict[str, float]) -> None:
+def b_cross_validate(data: dict, folds: list, hidden: list[int], method: str, gamma: float, n_epochs: int,
+                     batch: int | None, train_too: bool = False, activation: str = "sigmoid") -> np.ndarray:
     """
-    Training and validation MSE after every epoch for each method at its best
-    learning rate (one hidden layer of 50 sigmoid nodes).
+    Train one network per fold for n_epochs and record the validation MSE (and,
+    if train_too, the training MSE) after every epoch. The input is
+    standardised with the training part of each fold only.
+    Returns an array of shape (K_B, n_epochs) or (K_B, n_epochs, 2); NaN after
+    a run diverged.
 
     LLM-assisted: Claude, see module docstring.
     """
-    X_tr = standardise(data["x_train"], data["x_train"])
-    X_val = standardise(data["x_val"], data["x_train"])
-    y_tr = data["y_train"].reshape(-1, 1)
+    x, y = data["x_train_full"], data["y_train_full"]
+    out = np.full((len(folds), n_epochs, 2) if train_too else (len(folds), n_epochs), np.nan)
+    for k, (tr, va) in enumerate(folds):
+        X_tr = standardise(x[tr], x[tr])
+        X_va = standardise(x[va], x[tr])
 
-    # train() calls this function after every epoch and keeps what it returns
-    def record(net: NeuralNetwork) -> tuple[float, float]:
-        return network_mse(net, X_tr, data["y_train"]), network_mse(net, X_val, data["y_val"])
+        # train() calls this after every epoch and keeps what it returns
+        def record(net: NeuralNetwork):
+            if train_too:
+                return network_mse(net, X_tr, y[tr]), network_mse(net, X_va, y[va])
+            return network_mse(net, X_va, y[va])
 
+        net = regression_network(hidden, activation)
+        hist = np.array(train(net, X_tr, y[tr].reshape(-1, 1), method, gamma, n_epochs, batch_size=batch,
+                              seed=SEED, record=record)["history"])
+        out[k, :len(hist)] = hist
+    return out
+
+
+def b_ols_cv(data: dict, folds: list) -> tuple[float, float]:
+    """
+    CV MSE and its standard error for OLS of degree DEGREE_OLS on the same folds.
+
+    LLM-assisted: Claude, see module docstring.
+    """
+    x, y = data["x_train_full"], data["y_train_full"]
+    errors = np.array([ols_mse(x[tr], y[tr], x[va], y[va]) for tr, va in folds])
+    return errors.mean(), errors.std(ddof=1) / np.sqrt(len(errors))
+
+
+def one_se_choice(mean: np.ndarray, se: np.ndarray, cost: np.ndarray,
+                  allowed: np.ndarray | None = None) -> tuple[int, ...]:
+    """
+    One-standard-error rule towards the cheapest choice: among the cells whose
+    CV MSE is at most the lowest CV MSE plus its standard error, take the one
+    with the lowest cost; among equal costs, the one with the lowest CV MSE.
+    If allowed is given, only cells where it is True can be chosen.
+    Returns the index of the chosen cell.
+
+    LLM-assisted: Claude, see module docstring.
+    """
+    best = np.unravel_index(np.nanargmin(mean), mean.shape)
+    within = mean <= mean[best] + se[best]                 # False where mean is NaN
+    if allowed is not None:
+        within = within & allowed
+    candidates = [idx for idx in np.ndindex(mean.shape) if within[idx]]
+    return min(candidates, key=lambda idx: (cost[idx], mean[idx]))
+
+
+def b_learning_rates(data: dict, folds: list) -> dict[str, tuple[float, int]]:
+    """
+    5-fold CV MSE for every learning rate in GAMMAS_B and every number of epochs
+    in EPOCH_GRID_B, for each method, with one hidden layer of 50 sigmoid nodes
+    (one run of max(EPOCH_GRID_B) epochs per fold, read off along the way).
+    The choice per method: the one-standard-error rule towards the fewest
+    epochs. Returns {"plain": (gamma, epochs), ...}.
+
+    LLM-assisted: Claude, see module docstring.
+    """
+    ols_mean, ols_se = b_ols_cv(data, folds)
+    log(f"\nLearning rate and number of epochs: one hidden layer of 50 sigmoid nodes, linear output, MSE,")
+    log(f"minibatch {BATCH_B} for SGD; {K_B}-fold cross-validation on the 80 training points.")
+    log(f"CV MSE +- standard error (std over the folds / sqrt({K_B})).")
+    log(f"OLS degree {DEGREE_OLS} on the same folds: CV MSE {ols_mean:.4f} +- {ols_se:.4f}")
+    # The simplest model: predict the mean of the training part of each fold for every validation point
+    x, y = data["x_train_full"], data["y_train_full"]
+    const = np.array([np.mean((y[va] - y[tr].mean()) ** 2) for tr, va in folds])
+    log(f"Predicting the mean of the training targets (a constant): CV MSE {const.mean():.4f} +- {const.std(ddof=1) / np.sqrt(K_B):.4f}")
+    # OLS fold by fold: a polynomial is unreliable where it must extrapolate beyond the training points of the fold
+    for k, (tr, va) in enumerate(folds):
+        outside = int(np.sum((x[va] < x[tr].min()) | (x[va] > x[tr].max())))
+        log(f"  fold {k + 1}: OLS degree {DEGREE_OLS} validation MSE {ols_mse(x[tr], y[tr], x[va], y[va]):.4f}, "
+            f"training x in [{x[tr].min():.3f}, {x[tr].max():.3f}], validation points outside this range: {outside}")
+    log("Choice: one-standard-error rule, the fewest epochs among the cells within one SE of the lowest,")
+    log("where also the next number of epochs is within one SE (a stable setting, not a lucky moment of an unstable run).")
+
+    cols = [e - 1 for e in EPOCH_GRID_B]                   # epoch e is entry e-1 of the history
+    epochs_cost = np.tile(np.array(EPOCH_GRID_B, dtype=float), (len(GAMMAS_B), 1))
+    chosen, grids = {}, {}
+    # The grid takes about 10 minutes; it is saved in results/part_b_grid.npz and read from there next time
+    cache = RESULT_DIR / "part_b_grid.npz"
+    cached = dict(np.load(cache)) if cache.exists() else None
+    if cached is not None:
+        log(f"(grid read from {cache}; delete the file to recompute)")
+    to_save = {}
+    for name, method, batch in METHODS_B:
+        if cached is not None:
+            mean, se = cached[method + "_mean"], cached[method + "_se"]
+        else:
+            mean = np.full((len(GAMMAS_B), len(EPOCH_GRID_B)), np.nan)
+            se = np.full_like(mean, np.nan)
+            for i, gamma in enumerate(GAMMAS_B):
+                per_fold = b_cross_validate(data, folds, [50], method, gamma, max(EPOCH_GRID_B), batch)[:, cols]
+                ok = np.all(np.isfinite(per_fold), axis=0)       # a cell counts only if no fold diverged
+                mean[i] = np.where(ok, per_fold.mean(axis=0), np.nan)
+                se[i] = np.where(ok, per_fold.std(axis=0, ddof=1) / np.sqrt(K_B), np.nan)
+        to_save[method + "_mean"], to_save[method + "_se"] = mean, se
+        grids[name] = mean
+
+        log(f"\n  {name}: CV MSE (rows gamma, columns epochs)")
+        log("  gamma    " + "".join(f"{e:>10d}" for e in EPOCH_GRID_B))
+        for i, gamma in enumerate(GAMMAS_B):
+            row = ""
+            for v in mean[i]:
+                if not np.isfinite(v):
+                    row += f"{'diverged':>10}"
+                elif v >= 1:
+                    row += f"{v:10.1e}"
+                else:
+                    row += f"{v:10.4f}"
+            log(f"  {gamma:7.1e}  " + row)
+        ib, jb = np.unravel_index(np.nanargmin(mean), mean.shape)
+        log(f"  lowest: gamma = {GAMMAS_B[ib]:.1e}, {EPOCH_GRID_B[jb]} epochs, CV MSE {mean[ib, jb]:.4f} +- {se[ib, jb]:.4f}")
+        # stable: the CV MSE one step further in epochs is also within one SE of the lowest (last column: no check)
+        threshold = mean[ib, jb] + se[ib, jb]
+        stable = np.ones_like(mean, dtype=bool)
+        stable[:, :-1] = mean[:, 1:] <= threshold
+        i, j = one_se_choice(mean, se, epochs_cost, allowed=stable)
+        chosen[method] = (float(GAMMAS_B[i]), EPOCH_GRID_B[j])
+        log(f"  chosen: gamma = {GAMMAS_B[i]:.1e}, {EPOCH_GRID_B[j]} epochs, CV MSE {mean[i, j]:.4f} +- {se[i, j]:.4f}")
+
+    # Figure: one heat map per method, rows gamma, columns epochs; the chosen cell framed.
+    # Same style as the heat maps of part c: logarithmic colour scale, light = low MSE,
+    # numbers in units of 1e-3; values above 1 (GD at gamma = 1) are capped in the colour.
+    norm = LogNorm(vmin=5e-3, vmax=1.0)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.2), sharey=True)
+    for ax, (name, method, _) in zip(axes, METHODS_B):
+        grid = grids[name]
+        im = ax.imshow(np.minimum(grid, 1.0), cmap="Blues", norm=norm, origin="lower", aspect="auto")
+        for i in range(len(GAMMAS_B)):
+            for j in range(len(EPOCH_GRID_B)):
+                v = grid[i, j]
+                if not np.isfinite(v):
+                    text, colour = "div.", "black"
+                else:
+                    text = f"{v * 1e3:.1f}" if v < 1 else f"{v:.0e}"
+                    colour = "white" if norm(min(v, 1.0)) > 0.6 else "black"
+                ax.text(j, i, text, ha="center", va="center", fontsize=7, color=colour)
+        gamma, epochs = chosen[method]
+        i, j = int(np.argmin(np.abs(GAMMAS_B - gamma))), EPOCH_GRID_B.index(epochs)
+        ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec="#E00000", lw=2))
+        ax.set(xticks=range(len(EPOCH_GRID_B)), xlabel="Epochs", title=name)
+        ax.set_xticklabels(EPOCH_GRID_B, fontsize=7)
+        ax.grid(False)
+    axes[0].set(yticks=range(len(GAMMAS_B)), yticklabels=[f"{g:.0e}" for g in GAMMAS_B], ylabel=r"Learning rate $\gamma$")
+    fig.colorbar(im, ax=axes, label=rf"{K_B}-fold CV MSE (numbers: $\times 10^{{-3}}$)", shrink=0.9)
+    save_figure_tight(fig, "b_learning_rates")
+    if cached is None:
+        RESULT_DIR.mkdir(exist_ok=True)
+        np.savez(cache, **to_save)
+    return chosen
+
+
+def b_training_curves(data: dict, folds: list, chosen: dict[str, tuple[float, int]]) -> None:
+    """
+    Training and validation MSE after every epoch, averaged over the folds, for
+    each method at its chosen learning rate (one hidden layer of 50 sigmoid
+    nodes), up to max(EPOCH_GRID_B) epochs.
+
+    LLM-assisted: Claude, see module docstring.
+    """
+    n_epochs = max(EPOCH_GRID_B)
+    marks = [10, 100, 1000, 3000, 10000, 20000]
     fig, ax = plt.subplots(figsize=(5.5, 4.6))
-    log("\nTraining curves at the best learning rate (MSE after 10 / 100 / 1000 epochs, train | validation)")
+    log(f"\nTraining curves at the chosen learning rate, mean over the {K_B} folds "
+        f"(MSE after " + " / ".join(map(str, marks)) + " epochs, train | validation)")
     for i, (name, method, batch) in enumerate(METHODS_B):
-        net = regression_network([50])
-        result = train(net, X_tr, y_tr, method, best[method], EPOCHS_B, batch_size=batch, seed=SEED, record=record)
-        hist = np.array(result["history"])     # row e-1: (training MSE, validation MSE) after epoch e
-        epochs = np.arange(1, len(hist) + 1)
+        gamma = chosen[method][0]
+        hist = b_cross_validate(data, folds, [50], method, gamma, n_epochs, batch, train_too=True).mean(axis=0)
+        epochs = np.arange(1, n_epochs + 1)
         ax.plot(epochs, hist[:, 0], color=COLOURS[i], lw=1.2, label=f"{name}, training")
-        ax.plot(epochs, hist[:, 1], color=COLOURS[i], lw=1.2, ls="--", label=f"{name}, validation")
-        log(f"  {name:14s} " + "  ".join(f"{hist[e - 1, 0]:.2e} | {hist[e - 1, 1]:.2e}" for e in (10, 100, 1000)))
+        light = 0.5 * np.array(matplotlib.colors.to_rgb(COLOURS[i])) + 0.5     # the same colour, mixed with white
+        ax.plot(epochs, hist[:, 1], color=light, lw=1.2, ls="--", label=f"{name}, validation")
+        log(f"  {name:14s} gamma = {gamma:.0e}: " + "  ".join(f"{hist[e - 1, 0]:.2e} | {hist[e - 1, 1]:.2e}" for e in marks))
     ax.axhline(SIGMA_MAIN**2, color=GREY, ls=":", lw=1, label=r"$\sigma^2$")
-    ax.set(xscale="log", yscale="log", xlabel="Epoch", ylabel="MSE")
+    ax.set(xscale="log", yscale="log", xlabel="Epoch", ylabel=f"MSE (mean over {K_B} folds)")
     ax.legend(fontsize=8, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.18))
     save_figure(fig, "b_training_curves")
 
 
-def b_architectures(data: dict, best: dict[str, float]) -> dict[str, NeuralNetwork]:
+def b_architectures(data: dict, folds: list, chosen: dict[str, tuple[float, int]]) -> tuple[NeuralNetwork, str]:
     """
-    One and two hidden layers of 50 and 100 sigmoid nodes, each method at its
-    best learning rate, trained on all 80 training points; test MSE against OLS
-    of degree DEGREE_OLS on the same split. Returns the networks trained with
-    RMSprop, for the figure of the fits.
+    One and two hidden layers of 50 and 100 sigmoid nodes, with SGD + Adam at
+    its chosen learning rate and number of epochs: 5-fold CV MSE against OLS
+    of degree DEGREE_OLS on the same folds. The choice: the one-standard-error
+    rule towards the fewest parameters. That network is trained on all 80
+    training points and tested once against OLS. Returns the network and its
+    description.
 
     LLM-assisted: Claude, see module docstring.
     """
-    X_tr = standardise(data["x_train_full"], data["x_train_full"])
+    name, method, batch = METHODS_B[2]                     # SGD + Adam
+    gamma, epochs = chosen[method]
+    ols_mean, ols_se = b_ols_cv(data, folds)
+    log(f"\nArchitectures: {K_B}-fold CV MSE +- standard error, {name}, gamma = {gamma:.0e}, {epochs} epochs")
+    log(f"  OLS degree {DEGREE_OLS}: {ols_mean:.4f} +- {ols_se:.4f}")
+    log("  hidden     parameters        CV MSE")
+    mean = np.full(len(ARCHITECTURES_B), np.nan)
+    se = np.full_like(mean, np.nan)
+    n_params = np.zeros_like(mean)
+    for a, hidden in enumerate(ARCHITECTURES_B):
+        sizes = [1, *hidden, 1]
+        n_params[a] = sum(n_in * n_out + n_out for n_in, n_out in zip(sizes[:-1], sizes[1:]))  # weights + biases
+        last = b_cross_validate(data, folds, hidden, method, gamma, epochs, batch)[:, -1]       # after the last epoch
+        if np.all(np.isfinite(last)):
+            mean[a], se[a] = last.mean(), last.std(ddof=1) / np.sqrt(K_B)
+        log(f"  {label(hidden):10s} {int(n_params[a]):10d}   {mean[a]:.4f} +- {se[a]:.4f}")
+
+    log(f"  lowest: hidden {label(ARCHITECTURES_B[int(np.nanargmin(mean))])}, CV MSE {np.nanmin(mean):.4f}")
+    (a,) = one_se_choice(mean, se, n_params)
+    hidden = ARCHITECTURES_B[a]
+    description = f"hidden {label(hidden)}, {name}"
+    log(f"  chosen (one-standard-error rule, fewest parameters): hidden {label(hidden)}, CV MSE {mean[a]:.4f} +- {se[a]:.4f}")
+
+    # The chosen network, trained on all 80 points and tested once
+    X_full = standardise(data["x_train_full"], data["x_train_full"])
     X_te = standardise(data["x_test"], data["x_train_full"])
-    y_tr = data["y_train_full"].reshape(-1, 1)
+    net = regression_network(hidden)
+    train(net, X_full, data["y_train_full"].reshape(-1, 1), method, gamma, epochs, batch_size=batch, seed=SEED)
     ols_test = ols_mse(data["x_train_full"], data["y_train_full"], data["x_test"], data["y_test"])
-
-    log(f"\nTest MSE, trained on all 80 training points (seed {SEED}), {EPOCHS_B} epochs")
-    log(f"  OLS degree {DEGREE_OLS}: {ols_test:.3e}")
-    log("hidden     parameters" + "".join(f"{name:>16}" for name, _, _ in METHODS_B) + "   time (s)")
-    networks = {}
-    for hidden in ARCHITECTURES_B:
-        row = []
-        t0 = time.perf_counter()
-        for _, method, batch in METHODS_B:
-            net = regression_network(hidden)
-            result = train(net, X_tr, y_tr, method, best[method], EPOCHS_B, batch_size=batch, seed=SEED)
-            if result["diverged"]:
-                row.append(np.nan)
-            else:
-                row.append(network_mse(net, X_te, data["y_test"]))
-            if method == "rmsprop":
-                networks[label(hidden)] = net
-        n_par = sum(W.size + b.size for W, b in net.layers)     # number of weights and biases
-        log(f"{label(hidden):10s} {n_par:10d}" + "".join(f"{v:16.3e}" for v in row)
-            + f"   {time.perf_counter() - t0:8.1f}")
-    return networks
+    # standard error of a test MSE: std of the squared errors / sqrt(20) (lecture notes Eq. 2.24)
+    sq_net = (net.predict(X_te).ravel() - data["y_test"]) ** 2
+    scaler, theta = fit_ols(data["x_train_full"], data["y_train_full"], DEGREE_OLS)
+    sq_ols = (scaler.predict(design_matrix(data["x_test"], DEGREE_OLS), theta) - data["y_test"]) ** 2
+    n_te = len(data["y_test"])
+    log(f"\nTest set ({n_te} points), used once; trained on all 80 training points "
+        f"(training x in [{data['x_train_full'].min():.3f}, {data['x_train_full'].max():.3f}])")
+    log(f"  network {description} (gamma = {gamma:.0e}, {epochs} epochs): test MSE {sq_net.mean():.4f} "
+        f"+- {sq_net.std(ddof=1) / np.sqrt(n_te):.4f}")
+    log(f"  OLS degree {DEGREE_OLS}: test MSE {sq_ols.mean():.4f} +- {sq_ols.std(ddof=1) / np.sqrt(n_te):.4f}  "
+        f"(check: {ols_test:.4f})")
+    log(f"  test points with |x| < 0.2 (around the peak): {int(np.sum(np.abs(data['x_test']) < 0.2))} of {n_te}")
+    return net, description
 
 
-def b_fits(data: dict, networks: dict[str, NeuralNetwork]) -> None:
+def b_fits(data: dict, net: NeuralNetwork, description: str) -> None:
     """
-    Figure: the data, Runge's function, OLS of degree DEGREE_OLS and the networks
-    (RMSprop) with one hidden layer of 50 and two of 100 nodes, over [-1, 1].
+    Figure: the data, Runge's function, OLS of degree DEGREE_OLS and the chosen
+    network, over [-1, 1]. The test points are drawn in red, on top.
 
     LLM-assisted: Claude, see module docstring.
     """
@@ -364,168 +495,37 @@ def b_fits(data: dict, networks: dict[str, NeuralNetwork]) -> None:
 
     fig, ax = plt.subplots(figsize=(5.5, 3.8))
     ax.scatter(data["x_train_full"], data["y_train_full"], s=10, color=GREY, alpha=0.6, label="Training data")
-    ax.scatter(data["x_test"], data["y_test"], s=14, facecolors="none", edgecolors="k", lw=0.8, label="Test data")
     ax.plot(x, runge(x), color="k", lw=1, label="Runge's function")
     ax.plot(x, scaler.predict(design_matrix(x, DEGREE_OLS), theta), color=COLOURS[0], label=f"OLS, degree {DEGREE_OLS}")
-    for i, key in enumerate(["50", "100 x 100"]):
-        ax.plot(x, networks[key].predict(X_plot).ravel(), color=COLOURS[i + 1],
-                ls=["-", "--"][i], label=f"Network, hidden {key}")
+    ax.plot(x, net.predict(X_plot).ravel(), color=COLOURS[1], ls="--", label=f"Network, {description}")
+    ax.scatter(data["x_test"], data["y_test"], s=22, color="#E00000", edgecolors="k", lw=0.6, zorder=5,
+               label="Test data")
     ax.set(xlabel="$x$", ylabel="$y$", ylim=(-0.4, 1.3))
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=7.5, loc="upper left", framealpha=0.9)
     save_figure(fig, "b_fits")
-
-
-def b_repetitions(best: dict[str, float]) -> None:
-    """
-    One test MSE on 20 points says little (the seed-42 test set has no points
-    near the peak), so the comparison of OLS (degree DEGREE_OLS) and the network
-    (one hidden layer of 50 sigmoid nodes, SGD + RMSprop at the learning rate
-    chosen above) is repeated for the ten data sets SEEDS_B, with new data and a
-    new split each time.
-
-    LLM-assisted: Claude, see module docstring.
-    """
-    ols, net_mse = [], []
-    for seed in SEEDS_B:
-        data = runge_data(seed)
-        X_tr = standardise(data["x_train_full"], data["x_train_full"])
-        X_te = standardise(data["x_test"], data["x_train_full"])
-        net = regression_network([50], seed=seed)
-        train(net, X_tr, data["y_train_full"].reshape(-1, 1), "rmsprop", best["rmsprop"], EPOCHS_B,
-              batch_size=BATCH_B, seed=seed)
-        ols.append(ols_mse(data["x_train_full"], data["y_train_full"], data["x_test"], data["y_test"]))
-        net_mse.append(network_mse(net, X_te, data["y_test"]))
-    ols, net_mse = np.array(ols), np.array(net_mse)
-    log(f"\nRepeated over seeds {SEEDS_B[0]}-{SEEDS_B[-1]} (new data and split each time), test MSE")
-    log(f"  OLS degree {DEGREE_OLS}:        median {np.median(ols):.3e}, "
-        f"quartiles {np.percentile(ols, 25):.3e} - {np.percentile(ols, 75):.3e}")
-    log(f"  Network 50, RMSprop:  median {np.median(net_mse):.3e}, "
-        f"quartiles {np.percentile(net_mse, 25):.3e} - {np.percentile(net_mse, 75):.3e}")
-    log(f"  Network better than OLS in {np.sum(net_mse < ols)} of {len(ols)} repetitions")
-
-
-def b_checks(data: dict, best: dict[str, float]) -> None:
-    """
-    Two checks used in the discussion of part b:
-    1. What is in each data set (seed 42): how many points lie near the peak
-       (|x| < 0.2), the mean squared noise (y - f(x))^2 and the variance of y.
-       This explains why the validation MSE can be lower than the training MSE.
-    2. What happens with more epochs: each method at its best learning rate,
-       one hidden layer of 50 sigmoid nodes, validation MSE after 1000, 3000
-       and 10000 epochs (one run of 10000 epochs, read off along the way).
-
-    LLM-assisted: Claude, see module docstring.
-    """
-    log("\nWhat is in the data sets (seed 42)")
-    for name in ["train", "val", "test"]:
-        x, y = data[f"x_{name}"], data[f"y_{name}"]
-        n_peak = int(np.sum(np.abs(x) < 0.2))
-        noise = np.mean((y - runge(x)) ** 2)
-        log(f"  {name:5s}: {n_peak:2d} of {len(x):2d} points with |x| < 0.2, mean squared noise {noise:.4f}, "
-            f"variance of y {np.var(y):.4f}")
-    log("  (the variance of y is the MSE of the best constant prediction, the mean of y)")
-
-    X_tr = standardise(data["x_train"], data["x_train"])
-    X_val = standardise(data["x_val"], data["x_train"])
-    y_tr = data["y_train"].reshape(-1, 1)
-
-    def record(net: NeuralNetwork) -> float:
-        return network_mse(net, X_val, data["y_val"])
-
-    log("\nMore epochs: validation MSE after 1000 / 3000 / 10000 epochs, 50 sigmoid nodes, best learning rate")
-    for name, method, batch in METHODS_B:
-        net = regression_network([50])
-        hist = train(net, X_tr, y_tr, method, best[method], 10000, batch_size=batch, seed=SEED, record=record)["history"]
-        log(f"  {name:14s} gamma = {best[method]:.1e}: " + "  ".join(f"{hist[e - 1]:.2e}" for e in (1000, 3000, 10000)))
-
-
-def b_hinges(data: dict) -> None:
-    """
-    Illustration of the features a hidden layer makes: one hidden layer of ten
-    ReLU nodes, trained on the 80 training points. Node j adds the hinge
-    w_j * max(0, a_j x + c_j) to the output, with its kink at x = -c_j / a_j,
-    and the output is the output bias plus the sum of the hinges.
-    Three panels: each hinge, the running sum, and the final curve.
-
-    LLM-assisted: Claude, see module docstring.
-    """
-    n_nodes = 10
-    m, s = data["x_train_full"].mean(), data["x_train_full"].std()   # needed below for the kinks
-    X_tr = standardise(data["x_train_full"], data["x_train_full"])
-    net = regression_network([n_nodes], "relu", seed=7)
-    train(net, X_tr, data["y_train_full"].reshape(-1, 1), "adam", 3e-3, 4000, batch_size=BATCH_B, seed=7)
-    (W1, b1), (W2, b2) = net.layers
-
-    x = np.linspace(-1, 1, 801)
-    X_plot = standardise(x, data["x_train_full"])
-    hinges = relu(X_plot @ W1 + b1) * W2.ravel()       # column j: the contribution of node j
-    output = b2[0] + hinges.sum(axis=1)                 # the output of the network
-    assert np.allclose(output, net.predict(X_plot).ravel()), "the hinges do not add up to the network output"
-    kinks = m + s * (-b1 / W1.ravel())                  # where a_j x + c_j = 0, in the original x
-    active = np.abs(hinges).max(axis=0) > 1e-9          # nodes that are not zero on the whole interval
-    order = np.argsort(np.where(active, kinks, np.inf)) # active nodes from left to right, inactive last
-    n_active = int(np.sum(active))
-    log(f"\nIllustration: {n_nodes} ReLU nodes (seed 7, Adam, gamma = 3e-3, 4000 epochs, all 80 training points)")
-    log(f"  active nodes on [-1, 1]: {n_active} of {n_nodes}; kinks at x = "
-        + ", ".join(f"{k:.3f}" for k in np.sort(kinks[active])))
-
-    fig, ax = plt.subplots(1, 3, figsize=(14, 4.2), sharex=True)
-    # Panel 1: the hinge of each active node, with its kink
-    for j in order[:n_active]:
-        ax[0].plot(x, hinges[:, j], color=COLOURS[0], lw=1.2, alpha=0.8)
-        if -1 <= kinks[j] <= 1:
-            ax[0].plot(kinks[j], 0, "o", color=COLOURS[1], ms=5, mec="k", mew=0.5)
-    ax[0].axhline(0, color="k", lw=0.6)
-    ax[0].plot([], [], "o", color=COLOURS[1], mec="k", mew=0.5, label="kink, $x = -c_j/a_j$")
-    ax[0].set(title=f"1. Each of the {n_active} active nodes: $w_j\\,\\max(0,\\,a_j x + c_j)$",
-              xlabel="$x$", ylabel="Contribution to the output")
-    ax[0].legend(fontsize=8)
-    # Panel 2: start with the output bias and add the nodes one at a time, from left to right
-    blues = plt.get_cmap("Blues")
-    running_sum = np.full_like(x, b2[0])
-    ax[1].plot(x, running_sum, color=blues(0.25), lw=1, label="bias $b$ only")
-    for k, j in enumerate(order[:n_active], start=1):
-        running_sum = running_sum + hinges[:, j]
-        last = k == n_active
-        ax[1].plot(x, running_sum, color=blues(0.3 + 0.7 * k / n_active), lw=2.2 if last else 1,
-                   label="all nodes" if last else None)
-    ax[1].set(title="2. Adding the nodes one at a time (left to right)", xlabel="$x$", ylabel="Running sum")
-    ax[1].legend(fontsize=8, loc="upper left")
-    # Panel 3: the result against the data
-    ax[2].scatter(data["x_train_full"], data["y_train_full"], s=10, color=GREY, alpha=0.6, label="training data")
-    ax[2].plot(x, runge(x), color="k", lw=1, label="Runge's function")
-    ax[2].plot(x, output, color=COLOURS[0], lw=2, label=f"network, {n_nodes} ReLU nodes")
-    for j in order[:n_active]:
-        if -1 <= kinks[j] <= 1:
-            ax[2].axvline(kinks[j], color=COLOURS[1], lw=0.6, alpha=0.6)
-    ax[2].plot([], [], color=COLOURS[1], lw=0.6, label="kinks")
-    ax[2].set(title="3. The sum: a piecewise linear curve", xlabel="$x$", ylabel="$y$", ylim=(-0.3, 1.2))
-    ax[2].legend(fontsize=8)
-    save_figure(fig, "illustration_relu_hinges")
 
 
 def part_b() -> None:
     """
-    Part b: learning rates for plain GD, SGD + RMSprop and SGD + Adam; one and
-    two hidden layers of 50 and 100 sigmoid nodes against OLS; repetition over
-    data sets; checks for the discussion; the hinge illustration.
+    Part b: learning rate and number of epochs for plain GD, SGD + RMSprop and
+    SGD + Adam, and one and two hidden layers of 50 and 100 sigmoid nodes, all
+    chosen by 5-fold cross-validation on the 80 training points; the chosen
+    network against OLS on the test set.
 
     LLM-assisted: Claude, see module docstring.
     """
     log("=" * 72)
     log("Part b) Feed-forward network against OLS for the Runge function")
     log("=" * 72)
-    log(f"Data: n = {N_MAIN}, sigma = {SIGMA_MAIN}, seed {SEED}: 64 training / 16 validation / 20 test points.")
-    log("Input: x only (one feature), standardised with training statistics. Output: one linear node.")
+    log(f"Data: n = {N_MAIN}, sigma = {SIGMA_MAIN}, seed {SEED}: 80 training points ({K_B}-fold CV) / 20 test points.")
+    log("Input: x only (one feature), standardised with the training part of each fold. Output: one linear node.")
     log("Weights ~ N(0, 1/n_in) for sigmoid layers (lecture notes Sec. 8.10/8.13), biases 0.01.")
     data = runge_data(SEED)
-    best = b_learning_rates(data)
-    b_training_curves(data, best)
-    networks = b_architectures(data, best)
-    b_fits(data, networks)
-    b_repetitions(best)
-    b_checks(data, best)
-    b_hinges(data)
+    folds = b_folds(data)
+    chosen = b_learning_rates(data, folds)
+    b_training_curves(data, folds, chosen)
+    net, description = b_architectures(data, folds, chosen)
+    b_fits(data, net, description)
     log(f"\nFigures saved in {FIGURE_DIR}/")
     save_log("part_b.txt")
 
@@ -537,21 +537,22 @@ def part_b() -> None:
 ACTIVATIONS_C = ["sigmoid", "relu", "leaky_relu"]
 LAYERS_C = [1, 2, 3, 5]                 # numbers of hidden layers
 NODES_C = [5, 10, 25, 50, 100]          # numbers of nodes in each hidden layer
-SEEDS_C = [42, 43, 44]                  # three data sets; we report the median over them
-GAMMA_C = 1e-3                          # Adam at the learning rate chosen in part b
+GAMMA_C = 1e-3                          # Adam's standard learning rate (Kingma and Ba), the same for all networks
 
 
 def c_grid() -> dict[str, np.ndarray]:
     """
     Training and validation MSE for every activation, number of hidden layers
     and number of nodes per layer (the same number in every hidden layer), with
-    SGD + Adam (gamma = GAMMA_C, minibatch BATCH_B, EPOCHS_B epochs), median
-    over the data sets SEEDS_C (new data, split and initial weights each time).
+    SGD + Adam (gamma = GAMMA_C, minibatch BATCH_B, EPOCHS_B epochs), by
+    K_B-fold cross-validation on the 80 training points of seed SEED (the folds
+    of part b).
 
-    Returns {"train": ..., "val": ..., "ols_val": ...}, where train[a, l, n] is
-    the median training MSE of activation a, LAYERS_C[l] layers and NODES_C[n]
-    nodes. The result is saved in results/part_c_grid.npz, since the grid takes
-    a few minutes, and read from there the next time.
+    Returns {"train", "val", "val_se", "ols_val", "ols_se"}, where val[a, l, n]
+    is the CV MSE (mean over the folds) of activation a, LAYERS_C[l] layers and
+    NODES_C[n] nodes, val_se its standard error and train the mean training MSE.
+    The result is saved in results/part_c_grid.npz, since the grid takes some
+    minutes, and read from there the next time.
 
     LLM-assisted: Claude, see module docstring.
     """
@@ -560,31 +561,29 @@ def c_grid() -> dict[str, np.ndarray]:
         log(f"(grid read from {cache}; delete the file to recompute)")
         return dict(np.load(cache))
 
-    shape = (len(ACTIVATIONS_C), len(LAYERS_C), len(NODES_C), len(SEEDS_C))
+    data = runge_data(SEED)
+    folds = b_folds(data)
+    x, y = data["x_train_full"], data["y_train_full"]
+    shape = (len(ACTIVATIONS_C), len(LAYERS_C), len(NODES_C), len(folds))
     train_mse = np.full(shape, np.nan)
     val_mse = np.full(shape, np.nan)
-    for i_seed, seed in enumerate(SEEDS_C):
-        data = runge_data(seed)
-        X_tr = standardise(data["x_train"], data["x_train"])
-        X_val = standardise(data["x_val"], data["x_train"])
-        y_tr = data["y_train"].reshape(-1, 1)
+    for k, (tr, va) in enumerate(folds):
+        X_tr = standardise(x[tr], x[tr])
+        X_va = standardise(x[va], x[tr])
         for i_act, act in enumerate(ACTIVATIONS_C):
             for i_layers, n_layers in enumerate(LAYERS_C):
                 for i_nodes, n_nodes in enumerate(NODES_C):
-                    net = regression_network([n_nodes] * n_layers, act, seed=seed)
-                    result = train(net, X_tr, y_tr, "adam", GAMMA_C, EPOCHS_B, batch_size=BATCH_B, seed=seed)
+                    net = regression_network([n_nodes] * n_layers, act, seed=SEED)
+                    result = train(net, X_tr, y[tr].reshape(-1, 1), "adam", GAMMA_C, EPOCHS_B, batch_size=BATCH_B,
+                                   seed=SEED)
                     if not result["diverged"]:
-                        train_mse[i_act, i_layers, i_nodes, i_seed] = network_mse(net, X_tr, data["y_train"])
-                        val_mse[i_act, i_layers, i_nodes, i_seed] = network_mse(net, X_val, data["y_val"])
+                        train_mse[i_act, i_layers, i_nodes, k] = network_mse(net, X_tr, y[tr])
+                        val_mse[i_act, i_layers, i_nodes, k] = network_mse(net, X_va, y[va])
 
-    # OLS of degree DEGREE_OLS on the same validation sets, as a reference
-    ols_val = []
-    for seed in SEEDS_C:
-        data = runge_data(seed)
-        ols_val.append(ols_mse(data["x_train"], data["y_train"], data["x_val"], data["y_val"]))
-
-    # Median over the data sets (the last axis)
-    out = {"train": np.median(train_mse, axis=3), "val": np.median(val_mse, axis=3), "ols_val": np.median(ols_val)}
+    ols_mean, ols_se = b_ols_cv(data, folds)        # OLS of degree DEGREE_OLS on the same folds
+    out = {"train": train_mse.mean(axis=3), "val": val_mse.mean(axis=3),
+           "val_se": val_mse.std(axis=3, ddof=1) / np.sqrt(len(folds)),
+           "ols_val": ols_mean, "ols_se": ols_se}
     RESULT_DIR.mkdir(exist_ok=True)
     np.savez(cache, **out)
     return out
@@ -599,8 +598,10 @@ def c_heatmaps(grid: dict[str, np.ndarray]) -> None:
     LLM-assisted: Claude, see module docstring.
     """
     val = grid["val"]
-    log(f"\nMedian validation MSE over seeds {SEEDS_C[0]}-{SEEDS_C[-1]} (rows: hidden layers, columns: nodes per layer)")
-    log(f"OLS degree {DEGREE_OLS} on the same data: median validation MSE {float(grid['ols_val']):.3e}")
+    log(f"\n{K_B}-fold CV MSE (rows: hidden layers, columns: nodes per layer)")
+    data = runge_data(SEED)
+    ols_mean, ols_se = b_ols_cv(data, b_folds(data))
+    log(f"OLS degree {DEGREE_OLS} on the same folds: CV MSE {ols_mean:.3e} +- {ols_se:.1e}")
     for a, act in enumerate(ACTIVATIONS_C):
         log(f"  {ACT_LABEL[act]}")
         log("  layers " + "".join(f"{n:>11d}" for n in NODES_C))
@@ -610,7 +611,14 @@ def c_heatmaps(grid: dict[str, np.ndarray]) -> None:
         l_best, n_best = np.unravel_index(np.nanargmin(val[a]), val[a].shape)
         log(f"  best: {LAYERS_C[l_best]} layer(s) of {NODES_C[n_best]} nodes, {val[a, l_best, n_best]:.3e}")
 
-    log(f"\nMedian training MSE over seeds {SEEDS_C[0]}-{SEEDS_C[-1]} (same runs)")
+    log(f"\nStandard error of the CV MSE (std over the {K_B} folds / sqrt({K_B}))")
+    for a, act in enumerate(ACTIVATIONS_C):
+        log(f"  {ACT_LABEL[act]}")
+        log("  layers " + "".join(f"{n:>11d}" for n in NODES_C))
+        for l, n_layers in enumerate(LAYERS_C):
+            log(f"  {n_layers:6d} " + "".join(f"{v:11.1e}" for v in grid["val_se"][a, l]))
+
+    log(f"\nTraining MSE, mean over the {K_B} folds (same runs)")
     for a, act in enumerate(ACTIVATIONS_C):
         log(f"  {ACT_LABEL[act]}")
         log("  layers " + "".join(f"{n:>11d}" for n in NODES_C))
@@ -632,7 +640,7 @@ def c_heatmaps(grid: dict[str, np.ndarray]) -> None:
                xlabel="Nodes per hidden layer", title=ACT_LABEL[act])
         ax.grid(False)
     axes[0].set_ylabel("Hidden layers")
-    fig.colorbar(im, ax=axes, label=r"Validation MSE (numbers: $\times 10^{-3}$)", shrink=0.9)
+    fig.colorbar(im, ax=axes, label=rf"{K_B}-fold CV MSE (numbers: $\times 10^{{-3}}$)", shrink=0.9)
     save_figure_tight(fig, "c_heatmaps")
 
 
@@ -645,14 +653,14 @@ def c_overfitting(grid: dict[str, np.ndarray]) -> None:
     LLM-assisted: Claude, see module docstring.
     """
     n50 = NODES_C.index(50)                    # the column with 50 nodes per layer
-    log("\nTraining | validation MSE against depth, 50 nodes per layer (medians)")
+    log(f"\nTraining | CV MSE against depth, 50 nodes per layer (means over the {K_B} folds)")
     log("layers  parameters" + "".join(f"{ACT_LABEL[a]:>24s}" for a in ACTIVATIONS_C))
     fig, ax = plt.subplots(figsize=(5.5, 3.8))
     for a, act in enumerate(ACTIVATIONS_C):
         ax.plot(LAYERS_C, grid["train"][a, :, n50], marker=MARKERS[a], color=COLOURS[a], ls="--", lw=1.2,
                 label=f"{ACT_LABEL[act]}, training")
         ax.plot(LAYERS_C, grid["val"][a, :, n50], marker=MARKERS[a], color=COLOURS[a],
-                label=f"{ACT_LABEL[act]}, validation")
+                label=f"{ACT_LABEL[act]}, CV")
     for l, n_layers in enumerate(LAYERS_C):
         n_par = sum(W.size + b.size for W, b in regression_network([50] * n_layers).layers)
         row = ""
@@ -660,7 +668,7 @@ def c_overfitting(grid: dict[str, np.ndarray]) -> None:
             row += f"   {grid['train'][a, l, n50]:.2e} | {grid['val'][a, l, n50]:.2e}"
         log(f"{n_layers:6d}  {n_par:10d}" + row)
     ax.axhline(SIGMA_MAIN**2, color=GREY, ls=":", lw=1, label=r"$\sigma^2$")
-    ax.set(xticks=LAYERS_C, xlabel="Hidden layers (50 nodes each)", ylabel="MSE (median over seeds)", yscale="log")
+    ax.set(xticks=LAYERS_C, xlabel="Hidden layers (50 nodes each)", ylabel=f"MSE (mean over {K_B} folds)", yscale="log")
     ax.legend(fontsize=7, ncol=2)
     save_figure(fig, "c_overfitting")
 
@@ -677,8 +685,8 @@ def c_gradient_norms() -> None:
     LLM-assisted: Claude, see module docstring.
     """
     data = runge_data(SEED)
-    X_tr = standardise(data["x_train"], data["x_train"])
-    y_tr = data["y_train"].reshape(-1, 1)
+    X_tr = standardise(data["x_train_full"], data["x_train_full"])
+    y_tr = data["y_train_full"].reshape(-1, 1)
     log("\nRMS of dC/dW over the weights of each layer, five hidden layers of 50 nodes (layer 1 = first hidden, 6 = output)")
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     for a, act in enumerate(ACTIVATIONS_C):
@@ -700,53 +708,18 @@ def c_gradient_norms() -> None:
 
 def c_checks() -> None:
     """
-    Two checks used in the discussion of part c:
-    1. How precise is a validation MSE on 16 points? The MSE is a mean of 16
-       squared errors, so its standard error is std(squared errors) / sqrt(16).
-       Shown for OLS of degree DEGREE_OLS and for the ReLU network with two
-       hidden layers of 10 nodes, seeds SEEDS_C.
-    2. Does the sigmoid network overfit if it is trained longer? Five hidden
-       layers of 50 sigmoid nodes, 5000 epochs instead of 1000, median over
-       SEEDS_C.
+    Does the sigmoid network overfit if it is trained longer? Five hidden
+    layers of 50 sigmoid nodes, 5000 epochs instead of 1000, training and CV
+    MSE as means over the K_B folds.
 
     LLM-assisted: Claude, see module docstring.
     """
-    log(f"\nStandard error of a validation MSE on 16 points: std(squared errors) / sqrt(16)")
-    for seed in SEEDS_C:
-        data = runge_data(seed)
-        # squared errors of OLS on the 16 validation points
-        scaler, theta = fit_ols(data["x_train"], data["y_train"], DEGREE_OLS)
-        err_ols = (data["y_val"] - scaler.predict(design_matrix(data["x_val"], DEGREE_OLS), theta)) ** 2
-        # squared errors of the network on the same points
-        X_tr = standardise(data["x_train"], data["x_train"])
-        X_val = standardise(data["x_val"], data["x_train"])
-        net = regression_network([10, 10], "relu", seed=seed)
-        train(net, X_tr, data["y_train"].reshape(-1, 1), "adam", GAMMA_C, EPOCHS_B, batch_size=BATCH_B, seed=seed)
-        err_net = (data["y_val"] - net.predict(X_val).ravel()) ** 2
-        parts = []
-        for name, err in [(f"OLS degree {DEGREE_OLS}", err_ols), ("ReLU 2 x 10", err_net)]:
-            se = err.std(ddof=1) / np.sqrt(len(err))
-            parts.append(f"{name}: {err.mean():.2e} +- {se:.1e} ({100 * se / err.mean():.0f} %)")
-        log(f"  seed {seed}:  " + "   ".join(parts))
-
-    log("\nSigmoid, five hidden layers of 50 nodes, trained longer (median over seeds, train | validation MSE)")
-    results = {1000: [], 5000: []}         # epochs -> list of (training MSE, validation MSE), one per seed
-    for seed in SEEDS_C:
-        data = runge_data(seed)
-        X_tr = standardise(data["x_train"], data["x_train"])
-        X_val = standardise(data["x_val"], data["x_train"])
-        net = regression_network([50] * 5, "sigmoid", seed=seed)
-
-        def record(n: NeuralNetwork) -> tuple[float, float]:
-            return network_mse(n, X_tr, data["y_train"]), network_mse(n, X_val, data["y_val"])
-
-        hist = train(net, X_tr, data["y_train"].reshape(-1, 1), "adam", GAMMA_C, 5000, batch_size=BATCH_B,
-                     seed=seed, record=record)["history"]
-        for epochs in results:
-            results[epochs].append(hist[epochs - 1])
-    for epochs, values in results.items():
-        values = np.array(values)
-        log(f"  {epochs:5d} epochs: {np.median(values[:, 0]):.2e} | {np.median(values[:, 1]):.2e}")
+    data = runge_data(SEED)
+    hist = b_cross_validate(data, b_folds(data), [50] * 5, "adam", GAMMA_C, 5000, BATCH_B,
+                            train_too=True, activation="sigmoid").mean(axis=0)
+    log(f"\nSigmoid, five hidden layers of 50 nodes, trained longer (mean over the {K_B} folds, train | CV MSE)")
+    for epochs in (1000, 5000):
+        log(f"  {epochs:5d} epochs: {hist[epochs - 1, 0]:.2e} | {hist[epochs - 1, 1]:.2e}")
 
 
 def part_c() -> None:
@@ -760,7 +733,7 @@ def part_c() -> None:
     log("=" * 72)
     log("Part c) Activation functions, depth and width")
     log("=" * 72)
-    log(f"Runge data as in part b (64 training / 16 validation points), SGD + Adam, gamma = {GAMMA_C}, "
+    log(f"Runge data as in part b ({K_B}-fold CV on the 80 training points), SGD + Adam, gamma = {GAMMA_C}, "
         f"minibatch {BATCH_B}, {EPOCHS_B} epochs.")
     log("Weights ~ N(0, 1/n_in) for sigmoid and N(0, 2/n_in) for ReLU and Leaky ReLU (He), biases 0.01.")
     grid = c_grid()
@@ -780,7 +753,6 @@ HIDDEN_D = [50, 50, 50]      # the ReLU network of part c that overfits: trainin
 ACTIVATION_D = "relu"
 LAMBDAS_D = [0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2]
 GAMMAS_D = [1e-4, 3e-4, 1e-3, 3e-3, 1e-2]
-SEEDS_D_TUNE = [42, 43, 44]  # validation sets for choosing lambda and gamma
 SEEDS_D_TEST = range(42, 62) # the 20 data sets of Project 1, part i
 # Project 1, part i (results/part_i.txt): median test MSE over the same 20 data sets, models chosen by 5-fold CV
 PROJECT1_TEST = {"OLS": 1.5455e-02, "Ridge": 1.3345e-02, "Lasso": 1.3937e-02}
@@ -788,11 +760,12 @@ PROJECT1_TEST = {"OLS": 1.5455e-02, "Ridge": 1.3345e-02, "Lasso": 1.3937e-02}
 
 def d_grid() -> dict[str, np.ndarray]:
     """
-    Median validation MSE over SEEDS_D_TUNE for both penalties ("l2", "l1"),
-    every lambda and every learning rate, SGD + Adam, ReLU network HIDDEN_D.
-    The penalty is lam * sum W^2 or lam * sum |W| over the weights of all layers
-    (not the biases). Returns {"l2": grid, "l1": grid}, where grid[i, j] belongs
-    to LAMBDAS_D[i] and GAMMAS_D[j]. Saved in results/part_d_grid.npz.
+    CV MSE (K_B folds of the 80 training points of seed SEED, the folds of part b)
+    for both penalties ("l2", "l1"), every lambda and every learning rate,
+    SGD + Adam, ReLU network HIDDEN_D. The penalty is lam * sum W^2 or
+    lam * sum |W| over the weights of all layers (not the biases).
+    Returns {"l2", "l2_se", "l1", "l1_se"}, where grid[i, j] belongs to
+    LAMBDAS_D[i] and GAMMAS_D[j]. Saved in results/part_d_grid.npz.
 
     LLM-assisted: Claude, see module docstring.
     """
@@ -801,21 +774,24 @@ def d_grid() -> dict[str, np.ndarray]:
         log(f"(grid read from {cache}; delete the file to recompute)")
         return dict(np.load(cache))
 
+    data = runge_data(SEED)
+    folds = b_folds(data)
+    x, y = data["x_train_full"], data["y_train_full"]
     out = {}
     for penalty in ["l2", "l1"]:
-        val = np.full((len(LAMBDAS_D), len(GAMMAS_D), len(SEEDS_D_TUNE)), np.nan)
-        for i_seed, seed in enumerate(SEEDS_D_TUNE):
-            data = runge_data(seed)
-            X_tr = standardise(data["x_train"], data["x_train"])
-            X_val = standardise(data["x_val"], data["x_train"])
+        val = np.full((len(LAMBDAS_D), len(GAMMAS_D), len(folds)), np.nan)
+        for k, (tr, va) in enumerate(folds):
+            X_tr = standardise(x[tr], x[tr])
+            X_va = standardise(x[va], x[tr])
             for i, lam in enumerate(LAMBDAS_D):
                 for j, gamma in enumerate(GAMMAS_D):
-                    net = regression_network(HIDDEN_D, ACTIVATION_D, seed=seed)
-                    result = train(net, X_tr, data["y_train"].reshape(-1, 1), "adam", gamma, EPOCHS_B,
-                                   batch_size=BATCH_B, seed=seed, lam=lam, penalty=penalty)
+                    net = regression_network(HIDDEN_D, ACTIVATION_D, seed=SEED)
+                    result = train(net, X_tr, y[tr].reshape(-1, 1), "adam", gamma, EPOCHS_B,
+                                   batch_size=BATCH_B, seed=SEED, lam=lam, penalty=penalty)
                     if not result["diverged"]:
-                        val[i, j, i_seed] = network_mse(net, X_val, data["y_val"])
-        out[penalty] = np.median(val, axis=2)          # median over the data sets
+                        val[i, j, k] = network_mse(net, X_va, y[va])
+        out[penalty] = val.mean(axis=2)                                     # mean over the folds
+        out[penalty + "_se"] = val.std(axis=2, ddof=1) / np.sqrt(len(folds))
     RESULT_DIR.mkdir(exist_ok=True)
     np.savez(cache, **out)
     return out
@@ -836,30 +812,34 @@ def d_heatmaps(grid: dict[str, np.ndarray]) -> dict[str, tuple[float, float]]:
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
     for penalty, ax, name in zip(["l2", "l1"], axes, ["$L_2$", "$L_1$"]):
         val = grid[penalty]
-        log(f"\n{penalty.upper()}: median validation MSE over seeds {SEEDS_D_TUNE[0]}-{SEEDS_D_TUNE[-1]} "
-            f"(rows lambda, columns gamma)")
+        log(f"\n{penalty.upper()}: {K_B}-fold CV MSE (rows lambda, columns gamma)")
         log("  lambda  " + "".join(f"{g:>11.0e}" for g in GAMMAS_D))
         for i, lam in enumerate(LAMBDAS_D):
             log(f"  {lam:7.0e} " + "".join(f"{v:11.3e}" for v in val[i]))
-        # row (lambda) and column (gamma) of the lowest validation MSE
-        i, j = np.unravel_index(np.nanargmin(val), val.shape)
+        se = grid[penalty + "_se"]
+        ib, jb = np.unravel_index(np.nanargmin(val), val.shape)
+        log(f"  lowest: lambda = {LAMBDAS_D[ib]:.0e}, gamma = {GAMMAS_D[jb]:.0e}, CV MSE {val[ib, jb]:.3e} +- {se[ib, jb]:.1e}")
+        # One-standard-error rule (lecture notes Sec. 3.14): the largest lambda within one
+        # standard error of the lowest; cost = minus lambda, so the largest lambda is the cheapest
+        cost = -np.tile(np.array(LAMBDAS_D)[:, None], (1, len(GAMMAS_D)))
+        i, j = one_se_choice(val, se, cost)
         best[penalty] = (LAMBDAS_D[i], GAMMAS_D[j])
-        log(f"  best: lambda = {LAMBDAS_D[i]:.0e}, gamma = {GAMMAS_D[j]:.0e}, validation MSE {val[i, j]:.3e}"
-            f"  (lambda = 0 at its best gamma: {np.nanmin(val[0]):.3e})")
+        log(f"  chosen (one-standard-error rule, largest lambda): lambda = {LAMBDAS_D[i]:.0e}, gamma = {GAMMAS_D[j]:.0e}, "
+            f"CV MSE {val[i, j]:.3e} +- {se[i, j]:.1e}  (lambda = 0 at its best gamma: {np.nanmin(val[0]):.3e})")
 
         im = ax.imshow(val, cmap="Blues", norm=norm, aspect="auto")   # light = low MSE, dark = high
         for r in range(len(LAMBDAS_D)):
             for c in range(len(GAMMAS_D)):
                 ax.text(c, r, f"{val[r, c] * 1e3:.1f}", ha="center", va="center", fontsize=8,
                         color="white" if norm(val[r, c]) > 0.6 else "black")
-        # orange square around the best cell
-        ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec=COLOURS[1], lw=2))
+        # red square around the chosen cell
+        ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec="#E00000", lw=2))
         ax.set(xticks=range(len(GAMMAS_D)), xticklabels=[f"{g:.0e}" for g in GAMMAS_D],
                yticks=range(len(LAMBDAS_D)), yticklabels=["0"] + [f"{lam:.0e}" for lam in LAMBDAS_D[1:]],
                xlabel=r"Learning rate $\gamma$", title=f"{name} penalty")
         ax.grid(False)
     axes[0].set_ylabel(r"$\lambda$")
-    fig.colorbar(im, ax=axes, label=r"Validation MSE (numbers: $\times 10^{-3}$)", shrink=0.9)
+    fig.colorbar(im, ax=axes, label=rf"{K_B}-fold CV MSE (numbers: $\times 10^{{-3}}$)", shrink=0.9)
     save_figure_tight(fig, "d_heatmaps")
     return best
 
@@ -872,7 +852,7 @@ def d_test(grid: dict[str, np.ndarray], best: dict[str, tuple[float, float]]) ->
 
     LLM-assisted: Claude, see module docstring.
     """
-    gamma0 = GAMMAS_D[int(np.nanargmin(grid["l2"][0]))]   # best learning rate without penalty (row lambda = 0)
+    gamma0 = GAMMAS_D[int(np.nanargmin(grid["l2"][0]))]   # lowest CV MSE without penalty (row lambda = 0)
     # name -> (lambda, gamma, penalty)
     configs = {"no penalty": (0.0, gamma0, None), "L2": (*best["l2"], "l2"), "L1": (*best["l1"], "l1")}
     test = {name: [] for name in configs}                  # name -> one test MSE per data set
@@ -990,11 +970,38 @@ def train_mnist(net: NeuralNetwork, data: dict, gamma: float, lam: float = 0.0, 
                  seed=seed, lam=lam, penalty=penalty, record=record)
 
 
+N_VAL_E = 10000                                # validation images
+
+
+def e_standard_error(acc: np.ndarray) -> np.ndarray:
+    """Standard error of an accuracy p on N_VAL_E images, sqrt(p (1 - p) / n) (lecture notes Eq. 2.24)."""
+    return np.sqrt(acc * (1 - acc) / N_VAL_E)
+
+
+def e_choose_penalty(grid: np.ndarray) -> tuple[int, int]:
+    """
+    One-standard-error rule on the gamma x lambda grid (rows lambda, columns
+    gamma): among the cells whose error 1 - accuracy is within one standard
+    error of the lowest, the largest lambda; for that lambda the best gamma.
+
+    LLM-assisted: Claude, see module docstring.
+    """
+    cost = -np.tile(np.array(LAMBDAS_E)[:, None], (1, len(GAMMAS_E)))   # larger lambda = cheaper
+    return one_se_choice(1 - grid, e_standard_error(grid), cost)
+
+
+def e_parameters(hidden: list[int]) -> int:
+    """Number of weights and biases of an MNIST network with the given hidden layers."""
+    sizes = [784, *hidden, 10]
+    return sum(n_in * n_out + n_out for n_in, n_out in zip(sizes[:-1], sizes[1:]))
+
+
 def e_grids(data: dict) -> dict[str, np.ndarray]:
     """
     Validation accuracy
     1. against gamma and lambda for one hidden layer of 100 ReLU nodes,
-    2. against activation and hidden layers at the best (gamma, lambda) of 1,
+    2. against activation and hidden layers at the (gamma, lambda) chosen in 1
+       by the one-standard-error rule (largest lambda),
     3. of logistic regression against gamma.
     Saved in results/part_e_grid.npz, since this takes several minutes.
 
@@ -1012,7 +1019,7 @@ def e_grids(data: dict) -> dict[str, np.ndarray]:
             net = mnist_network(HIDDEN_E, "relu")
             if not train_mnist(net, data, gamma, lam)["diverged"]:
                 grid[i, j] = accuracy(net.predict(data["x_val"]), data["y_val"])
-    i, j = np.unravel_index(np.nanargmax(grid), grid.shape)    # the highest accuracy
+    i, j = e_choose_penalty(grid)
     lam_best, gamma_best = LAMBDAS_E[i], GAMMAS_E[j]
 
     # 2. activation and hidden layers
@@ -1050,18 +1057,27 @@ def e_report_grids(grids: dict) -> tuple[list[int], str, float, float, float]:
     log("  lambda  " + "".join(f"{g:>10.0e}" for g in GAMMAS_E))
     for i, lam in enumerate(LAMBDAS_E):
         log(f"  {lam:7.0e} " + "".join(f"{v:10.4f}" for v in grid[i]))
-    log(f"  best: lambda = {lam_best:.0e}, gamma = {gamma_best:.0e}")
+    i_hi, j_hi = np.unravel_index(np.nanargmax(grid), grid.shape)
+    se_grid = e_standard_error(grid)
+    log(f"  highest: lambda = {LAMBDAS_E[i_hi]:.0e}, gamma = {GAMMAS_E[j_hi]:.0e}, "
+        f"{grid[i_hi, j_hi]:.4f} +- {se_grid[i_hi, j_hi]:.4f} (standard error, Eq. 2.24, n = {N_VAL_E})")
+    i_ch, j_ch = LAMBDAS_E.index(lam_best), GAMMAS_E.index(gamma_best)
+    log(f"  chosen (one-standard-error rule, largest lambda): lambda = {lam_best:.0e}, gamma = {gamma_best:.0e}, "
+        f"{grid[i_ch, j_ch]:.4f}")
 
     log(f"\nValidation accuracy at gamma = {gamma_best:.0e}, lambda = {lam_best:.0e} (rows activation, columns hidden layers)")
     log("  activation  " + "".join(f"{label(h):>11s}" for h in ARCHITECTURES_E))
     for a, act in enumerate(ACTIVATIONS_E):
         log(f"  {ACT_LABEL[act]:10s}  " + "".join(f"{v:11.4f}" for v in arch[a]))
-    a, m = np.unravel_index(np.nanargmax(arch), arch.shape)          # the best activation and hidden layers
-    log(f"  best: {ACT_LABEL[ACTIVATIONS_E[a]]}, hidden layers {label(ARCHITECTURES_E[m])}")
-    # standard error of an accuracy p on n images: sqrt(p (1 - p) / n), lecture notes Eq. 2.24
-    n_val = 10000
-    se = np.sqrt(arch[a, m] * (1 - arch[a, m]) / n_val)
-    log(f"  standard error of a validation accuracy near {arch[a, m]:.3f}: {se:.4f} (Eq. 2.24, n = {n_val})")
+    log("  parameters  " + "".join(f"{e_parameters(h):>11d}" for h in ARCHITECTURES_E))
+    a_hi, m_hi = np.unravel_index(np.nanargmax(arch), arch.shape)
+    log(f"  highest: {ACT_LABEL[ACTIVATIONS_E[a_hi]]}, hidden layers {label(ARCHITECTURES_E[m_hi])}, "
+        f"{arch[a_hi, m_hi]:.4f} +- {e_standard_error(arch[a_hi, m_hi]):.4f}")
+    # one-standard-error rule towards the fewest parameters; among equal sizes the highest accuracy
+    cost = np.tile(np.array([e_parameters(h) for h in ARCHITECTURES_E], dtype=float), (len(ACTIVATIONS_E), 1))
+    a, m = one_se_choice(1 - arch, e_standard_error(arch), cost)
+    log(f"  chosen (one-standard-error rule, fewest parameters): {ACT_LABEL[ACTIVATIONS_E[a]]}, "
+        f"hidden layers {label(ARCHITECTURES_E[m])}, {arch[a, m]:.4f}")
 
     log("\nLogistic regression (no hidden layer), validation accuracy against gamma")
     log("  " + "  ".join(f"{g:.0e}: {v:.4f}" for g, v in zip(GAMMAS_E, logreg)))
@@ -1077,7 +1093,7 @@ def e_report_grids(grids: dict) -> tuple[list[int], str, float, float, float]:
             ax.text(j, i, f"{100 * grid[i, j]:.2f}", ha="center", va="center", fontsize=9,
                     color="white" if frac > 0.6 else "black")
     i, j = LAMBDAS_E.index(lam_best), GAMMAS_E.index(gamma_best)
-    ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec=COLOURS[1], lw=2))
+    ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec="#E00000", lw=2))     # the chosen cell
     ax.set(xticks=range(len(GAMMAS_E)), xticklabels=[f"{g:.0e}" for g in GAMMAS_E], yticks=range(len(LAMBDAS_E)),
            yticklabels=["0"] + [f"{lam:.0e}" for lam in LAMBDAS_E[1:]], xlabel=r"Learning rate $\gamma$",
            ylabel=r"$\lambda$ ($L_2$)", title=f"Validation accuracy (%), {HIDDEN_E[0]} ReLU nodes")
@@ -1207,24 +1223,18 @@ def e_final(data: dict, hidden: list[int], act: str, gamma: float, lam: float,
     log("  errors per true digit, logistic regression: " + " ".join(f"{v:4d}" for v in cm_lr.sum(axis=1) - np.diag(cm_lr)))
     log("  errors per true digit, network:             " + " ".join(f"{v:4d}" for v in cm.sum(axis=1) - np.diag(cm)))
 
-    # Figure: the confusion matrix without the diagonal, and precision and recall
-    fig, ax = plt.subplots(1, 2, figsize=(11, 4.2), gridspec_kw={"width_ratios": [1.2, 1]})
-    im = ax[0].imshow(off, cmap="Blues")
+    # Figure: the confusion matrix without the diagonal (precision and recall are only logged)
+    fig, ax = plt.subplots(figsize=(5.5, 4.6))
+    im = ax.imshow(off, cmap="Blues")
     for i in range(10):
         for j in range(10):
             if i != j and off[i, j] > 0:
-                ax[0].text(j, i, str(off[i, j]), ha="center", va="center", fontsize=7,
-                           color="white" if off[i, j] > 0.6 * off.max() else "black")
-    ax[0].set(xticks=range(10), yticks=range(10), xlabel="Predicted digit", ylabel="True digit",
-              title=f"Test errors, {name} (diagonal removed)")
-    ax[0].grid(False)
-    fig.colorbar(im, ax=ax[0], shrink=0.85, label="Number of test images")
-    w = 0.38                                    # width of the bars
-    ax[1].bar(np.arange(10) - w / 2, precision, w, color=COLOURS[0], label="Precision")
-    ax[1].bar(np.arange(10) + w / 2, recall, w, color=COLOURS[1], label="Recall")
-    ax[1].set(xticks=range(10), xlabel="Digit", ylim=(min(precision.min(), recall.min()) - 0.02, 1.0),
-              title="Per-class precision and recall")
-    ax[1].legend(loc="lower center", bbox_to_anchor=(0.5, 1.07), ncol=2, fontsize=8)
+                ax.text(j, i, str(off[i, j]), ha="center", va="center", fontsize=7,
+                        color="white" if off[i, j] > 0.6 * off.max() else "black")
+    ax.set(xticks=range(10), yticks=range(10), xlabel="Predicted digit", ylabel="True digit",
+           title=f"Test errors, {name} (diagonal removed)")
+    ax.grid(False)
+    fig.colorbar(im, ax=ax, shrink=0.85, label="Number of test images")
     save_figure(fig, "e_confusion")
 
     # Figure: validation accuracy after every epoch
