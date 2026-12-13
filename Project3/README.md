@@ -1,11 +1,11 @@
 # FYS-STK3155 Project 3, Path A: the heat equation with Forward Euler and neural networks
 
-Author: andreand (University of Oslo). The report is `../report/main.pdf`.
+Author: andreand (University of Oslo). The report is `report/main.pdf`, the code is in `Code/`.
 
 ## Running the code
 
 Install the packages from `requirements.txt` (JAX, NumPy, matplotlib, numba) in a
-virtual environment, from this directory.
+virtual environment. Run all commands from the `Code` folder (`cd Code`).
  
 Bash (Linux, macOS):
 
@@ -27,16 +27,16 @@ Then, in either shell:
     python rerun_all.py --phase all
     python -m unittest test_initialization.py test_part_c.py -v
 
-`rerun_all.py` writes every figure in the report to `figures/` and every table to
-`results/`. Single studies run with `--phase verify`, `b`, `scan`, `optscan`, `lambda`,
+`rerun_all.py` writes every figure in the report to `Code/figures/` and every table to
+`Code/results/`. Single studies run with `--phase verify`, `b`, `scan`, `optscan`, `lambda`,
 `long`, `activation` or `architecture` (`activation` needs `long` first).
 
-The trained models are included in `cache/`, so a full run takes under a minute and
-reproduces the reported numbers. Delete `cache/` to retrain everything (about
+The trained models are included in `Code/cache/`, so a full run takes under a minute and
+reproduces the reported numbers. Delete `Code/cache/` to retrain everything (about
 an hour on a laptop). Retrained Soft (Adam) runs can then differ slightly on other
 machines or library versions.
 
-## Files
+## Files in `Code`
 
 | File | What it does | Writes |
 |---|---|---|
