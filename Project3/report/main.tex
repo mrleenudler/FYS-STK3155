@@ -1,0 +1,52 @@
+% FYS-STK3155 Project 3. 
+% Compile with: pdflatex main && bibtex main && pdflatex main && pdflatex main
+% Figures are read from ../Code/figures/. Every number in the text is taken
+% from the logs in ../Code/results/.
+
+\documentclass[english,notitlepage,reprint,nofootinbib,floatfix]{revtex4-2}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\graphicspath{{../Code/figures/}}
+
+% No paragraph indentation; a small space between paragraphs instead
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5\baselineskip plus 2pt minus 1pt}
+
+\begin{document}
+\title{Solving differential equations with neural networks (the 1D heat equation)}
+\author{andreand}
+\affiliation{University of Oslo}
+
+
+\begin{abstract}
+
+We investigated the performance of a specific scheme and neural nets (NN) on the problem of predicting the temperature development according to the one-dimensional 
+heat equation. We implemented the explicit forward Euler algorithm, as well as a Hard constrained NN using a trial function, and a Physics Informed Neural Net (PINN), 
+and compared them to the analytical solution of the problem to assess their performance. We found that for a simple problem like this, the specific scheme can achieve 
+both a lower error and lower compute costs than the NNs. We achieved an RMSE of $8.7 \cdot 10^{-6}$ for the Euler algorithm with $\Delta x = 1/100$, while the Hard 
+constrained NN achieved an RMSE of $(3.37 \pm 0.14) \cdot 10^{-4}$ and the PINN achieved an RMSE of $(4.3 \pm 1.6) \cdot 10^{-3}$. 
+We also experienced that tuning the NNs is costly and time consuming, and that the NNs are likely to not 
+arrive at a satisfying solution for several configurations. Increasing the complexity of the NNs wasn't always beneficial, as some of the more complex configurations 
+collapsed. We also encountered difficulties achieving significance on the difference between the configurations due to large standard error bars. 
+
+\end{abstract}
+
+\maketitle
+
+\input{introduction.tex}
+\input{methods.tex}
+\input{results.tex}
+\input{evaluation.tex}
+
+% The bibliography comes before the appendix, and the appendix is set in one column: revtex's balancing of the last page fails with the tall tables.
+\bibliographystyle{apsrev4-2}
+\bibliography{refs}
+
+\input{appendix.tex}
+\end{document}

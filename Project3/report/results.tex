@@ -1,0 +1,385 @@
+% =====================================================================
+% RESULTS AND DISCUSSION
+% LLM declaration: see the appendix "Use of AI/LLM tools".
+% =====================================================================
+
+\section*{Results and discussion}
+
+\subsection*{Forward Euler and the error}
+
+
+As seen in Figure~\ref{fig:profiles}, the Forward Euler algorithm produces results remarkably close to the analytical 
+solution. From the plots we can see that with $\Delta x = 1/100$, the curve perfectly covers the baseline, and you'd need a keen eye to spot that the $\Delta x = 1/10$ points 
+miss ever so slightly near the summit. In conclusion, the iterative method matches the analytical solution well. We further examined the Forward Euler algorithm by 
+plotting the absolute error as a function of $x$ (Figure~\ref{fig:absolute_error}), and the max error against different $\Delta x$ (Figure~\ref{fig:max_error}). 
+Finally we examined the effect of $\Delta t / \Delta x^2$ being closer to the stability limit. The first thing that's apparent from Figure~\ref{fig:absolute_error}, 
+is that all three 
+sets of curves are remarkably similar, just offset with a factor of $100$ for each step, exactly corresponding to the change in $\Delta x^2$. The plot of the max errors across 
+different $\Delta x$ reinforces this impression. On the log-log plot, the slope of the curve is very close to $2$, which corresponds to the error increasing with 
+the square of $\Delta x$. Whether this relation stems from the resolution of $\Delta x$ itself, or the corresponding resolution of $\Delta t$, is harder to determine. 
+
+To further investigate whether the error is more related to $\Delta x$ or $\Delta t$, we examined the error 
+with $\Delta t$ at the stability limit as well (Table~\ref{tab:time_step}). With this coarser $\Delta t$, we can see the error being about 3 times as large. 
+
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{b_absolute_error.pdf}
+    \caption{Absolute error as a function of position.}
+    \label{fig:absolute_error}
+\end{figure*}
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\columnwidth]{b_max_error_by_dx.pdf}
+    \caption{Maximum absolute error against grid spacing.}
+    \label{fig:max_error}
+\end{figure}
+
+
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Maximum absolute error for two time-step ratios,
+    where $r=\Delta t/(\Delta x)^2$.}
+    \label{tab:time_step}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}cccc@{}}
+        \hline
+        $\Delta x$ & $r$ & $E_{\max}(t_1)$ & $E_{\max}(t_2)$ \\
+        \hline
+        $1/10$  & $0.05$ & $1.821\cdot10^{-3}$ & $8.623\cdot10^{-4}$ \\
+        $1/10$  & $0.50$ & $5.305\cdot10^{-3}$ & $2.444\cdot10^{-3}$ \\
+        $1/100$ & $0.05$ & $1.816\cdot10^{-5}$ & $8.541\cdot10^{-6}$ \\
+        $1/100$ & $0.50$ & $5.190\cdot10^{-5}$ & $2.440\cdot10^{-5}$ \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+
+\subsection*{Tuning the hyperparameters for the neural nets} 
+
+First we explored the lambda weights of the Soft constraints cost function. We examined several weights, all the way from $\lambda = 0$ up to $\lambda = 20$ 
+(Table \ref{tab:lambda_validation}). 
+The reason for including $0$, was to have a complete picture of how the cost changes with $\lambda$, as the cost for the PDE-part keeps falling all the way down to $0$.
+A $\lambda$ equal to zero, would however, completely ignore the constraints of the initial condition (IC) and the boundary conditions (BC), and thus most likely be a poor choice.
+The choice fell on $\lambda = 5$, as the IC and BC parts of the cost increase markedly below this value, while the change up to $\lambda = 10$ does not constitute a large 
+change for either PDE or IC/BC parts of the cost.
+
+We initially tested the nets with only Adam as optimizer, as this yielded good results in project 2. Plotting the cost against iterations for each of the learning 
+rates, revealed that some of the learning rates weren't stable. For the Soft approach, learning rates of $0.03$, $0.01$ and $0.003$ all showed signs of instability. 
+The Hard approach showed instability for learning rates of $0.03$ and $0.01$, and the learning rate of $0.001$ hardly converged at all for the chosen number of iterations. 
+The learning rate of $0.003$ needed more 
+iterations to converge properly (Appendix Fig~\ref{fig:scan_convergence}). This led to the decision to explore other optimisers. 
+
+After an initial scan (Appendix Fig~\ref{fig:optimizer_scan}), we explored a few configurations more deeply. 
+We examined runs that displayed good ability to converge without signs of instability, further in a longer run. % without eller minimal?
+We did not fully achieve the primary goal of getting rid of the spikes in the training cost (Fig~\ref{fig:long_convergence}). Even so, as the magnitudes of the 
+spikes seem to decline with more iterations, and no better configuration was found, we stayed with Adam for the Soft constraints. 
+For Hard constraints, Momentum does better, and without the spikes of Adam.
+The validation curves cannot reveal if spikes are present, as we plotted them only for every 100 iterations.
+
+When comparing the best solutions for the Hard and the Soft approach on the validation grid, we can see they perform at the same level. 
+This is a surprise, as Hard constraints is generally considered the better approach.
+
+
+% Utvalg av beste NN metoder
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{c_long_convergence_20x20.pdf}
+    \caption{Training and validation cost for the selected configurations.}
+    \label{fig:long_convergence}
+\end{figure*}
+
+\subsection*{Evaluating the neural nets}
+% Sammenligning med analytisk løsning
+Despite the significant investment of compute in training the nets, the results were not competitive for this experiment. 
+As we can see from the calculations and plot of the absolute error
+of the temperature against the analytical function (Table~\ref{tab:analytical_test_error}, Figure~\ref{fig:absolute_errors}), 
+neither the Hard constraints net nor the PINN are comparable to the $\Delta x = 1/100$ Euler solution. 
+They are closer to the $\Delta x = 1/10$ Euler solution, with the Hard constraints solution being a little bit better, while the PINN is worse.
+Even so, the difference in compute effort is so large, it's no contest. The most redeeming fact for the nets, is that the search for hyperparameters could have been better. 
+
+There are a couple of interesting observations to be made from the error plots. We can see that the Soft constrained net missed the boundary 
+conditions, which is not surprising. More surprising is the great variety of the Soft constraints seeds. Going back to Fig~\ref{fig:long_convergence}, we can see that 
+we have spikes for the Adam training right at the end, which seems to be the reason for the poor performance. Despite this unfortunate result, we have no more 
+performant alternative, and accepting the irregularities is still the best choice. The great variety of the Soft constraints runs highlight the dependence this configuration 
+has on the random initialisation. The much smoother curves of the Momentum training for Hard leave us with much more consistent runs. 
+
+When we calculate the RMSE over the entire domain, we can see that the numbers reinforce the impression from time points $t_1$ and $t_2$. The closely spaced Euler solution 
+still does orders of magnitude better, while the nets are more comparable to the more sparsely spaced Euler solution (Table~\ref{tab:domain_rmse}). For this calculation, we 
+compared the methods on a grid of 11 points for x and 101 points for $t$, this to match the points of the sparsely spaced Euler grid. We can observe that Hard constraints 
+now perform markedly better than Soft constraints, contrary to what we discovered when assessing the validation cost. % Er dette sant? Ja
+The realization is that the validation cost doesn't 
+represent a discrepancy in temperature, but rather how well the nets meet the criteria of initial and boundary conditions, and how close the derivatives in the cost function 
+are.
+
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{c_analytic_absolute_errors_t1_t2.pdf}
+    \caption{Absolute errors plotted against the analytical function}
+    \label{fig:absolute_errors}
+\end{figure*}
+
+% Total RMSE
+\begin{table}[t]
+    \centering
+    \small
+    \caption{RMSE against the analytical solution over
+    the entire space-time domain, evaluated on a common $11\times101$ grid.
+    Mean $\pm$ SE over five seeds.}
+    \label{tab:domain_rmse}
+    \begin{tabular*}{\columnwidth}
+        {@{\extracolsep{\fill}}lr@{}}
+        \hline
+        Method & RMSE \\
+        \hline
+        Hard (Momentum) & $(3.37 \pm 0.14)\cdot10^{-4}$ \\
+        Soft (Adam, $\lambda=5$) & $(4.3 \pm 1.6)\cdot10^{-3}$ \\
+        Euler ($\Delta x=1/10$) & $8.726\cdot10^{-4}$ \\
+        Euler ($\Delta x=1/100$) & $8.681\cdot10^{-6}$ \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+
+% Loss mot Euler og Analytisk
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \caption{RMSE against the analytical solution
+    at two time points. Mean $\pm$ SE over five seeds.}
+    \label{tab:analytical_test_error}
+    \begin{tabular}{lrrr}
+        \hline
+        Method & $N_x$ & $t_1=0.055$ & $t_2=0.305$ \\
+        \hline
+        Hard (Momentum) & 101 & $(7.96 \pm 0.36)\cdot10^{-4}$ & $(1.49 \pm 0.35)\cdot10^{-4}$ \\
+        Soft (Adam) & 101 & $(5.9 \pm 2.6)\cdot10^{-3}$ & $(3.0 \pm 1.2)\cdot10^{-3}$ \\
+        Euler ($\Delta x=1/10$) & 11 & $1.227\cdot10^{-3}$ & $5.814\cdot10^{-4}$ \\
+        Euler ($\Delta x=1/100$) & 101 & $1.278\cdot10^{-5}$ & $6.010\cdot10^{-6}$ \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\subsection*{Examining the effect of activation functions}
+
+We can observe the effect of the various activation functions on the error at $t_1$ and $t_2$ in Figure~\ref{fig:activation_errors}. It is immediately evident that 
+our guess at ReLU doing the worst of the ensemble, was correct. We should note that there is a marked difference between the Soft and Hard constraints (Figure~\ref{fig:relu_profiles}). 
+This is because the trial function for the Hard constraints has added x-terms to force the constraints, and therefore is not zeroed out with the double derivative of x, but 
+has the ability to change with $t$. Soft constraints without the extra terms of the trial function, have a double derivative of x equal to 0 for all x. This in turn 
+favours the smallest possible $u_t$, corresponding to little or no development through time. Add to this the cost of the initial and boundary conditions, and we're left with a 
+net that stays locked to those same initial and boundary conditions. Even though the Hard constraints approach can to a degree follow the temperature development through time, 
+it is still hampered by the net itself not being able to produce the double derivatives of x, making ReLU still inferior to the other activation functions. 
+
+We also predicted that sigmoid would do worse than tanh. This is generally true, except for a few points in time and space. 
+
+We plotted the absolute error both for time points $t_1$ and $t_2$, and as the max absolute error over the entire time domain, to get a comprehensive overview
+(Figure~\ref{fig:activation_max_error}). 
+Hard constraints have zero error for $t = 0$, so we excluded that point from the analysis because of the choice to use a logarithmic axis for the errors. 
+Softplus and tanh have pretty similar results for the Hard constraints, with tanh a little better at $t_1$, and arguably at $t_2$ as well. On the max error plot, however, 
+Softplus seems to have a little less variation than tanh. Table~\ref{tab:activation} puts tanh slightly in front of Softplus.
+For the Soft constraints it's hard to determine which of GELU and tanh is better for $t_1$ and $t_2$, but the max error plot shows GELU being clearly better.  
+Table~\ref{tab:activation} also shows GELU as better, but without reaching significance.
+Based on this, we moved on with GELU as our activation function of choice for the Soft constraints, and kept tanh for the Hard constraints. 
+
+% Activation functions, 2x30 net
+\begin{table}[t]
+    \centering
+    \small
+    \caption{RMSE for each activation function.}
+    \label{tab:activation}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrr@{}}
+        \hline
+        Activation & RMSE Hard & RMSE Soft \\
+        \hline
+        tanh & $(3.37 \pm 0.14)\cdot10^{-4}$ & $(4.3 \pm 1.6)\cdot10^{-3}$ \\
+        Sigmoid & $(1.40 \pm 0.17)\cdot10^{-3}$ & $(1.49 \pm 0.44)\cdot10^{-2}$ \\
+        ReLU & $1.137\cdot10^{-1}$ & $5.629\cdot10^{-1}$ \\ % SE below the last digit shown
+        GELU & $(4.75 \pm 0.61)\cdot10^{-4}$ & $(1.84 \pm 0.37)\cdot10^{-3}$ \\
+        Softplus & $(3.55 \pm 0.35)\cdot10^{-4}$ & $(1.18 \pm 0.29)\cdot10^{-2}$ \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+% Absoluttfeil for aktiveringsfunksjonene:
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]
+        {d_activation_absolute_errors_t1_t2.pdf}
+    \caption{Absolute errors for different activation
+    functions at $t_1$ and $t_2$, using hard and soft
+    constraints.}
+    \label{fig:activation_errors}
+\end{figure*}   
+
+
+% ReLU mot analytisk løsning:
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]
+        {d_relu_profiles_t1_t2.pdf}
+    \caption{Comparison of the ReLU-based solutions
+    with the analytical solution at $t_1$ and $t_2$,
+    using hard and soft constraints.}
+    \label{fig:relu_profiles}
+\end{figure*}
+
+
+% Max error over time for activation functions
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]
+        {d_activation_max_error_over_time_log.pdf}
+    \caption{Maximum absolute error as a function of time
+    for different activation functions, using hard and soft
+    constraints. The error axis is logarithmic.}
+    \label{fig:activation_max_error}
+\end{figure*}
+
+\subsection*{Examining layers and nodes}
+
+Table \ref{tab:architecture} shows the results from keeping the compute budget approximately fixed. The \emph{Rel. cost} column is the number of multiplications 
+for one forward pass relative to the $2 \times 30$ configuration, and serves as an indication of the relative compute costs. 
+
+The first item to note, is that 
+the deeper configurations for Hard constraints tend to collapse (i.e. outputting a constant value). For $5 \times 16$ nodes, 
+the run collapses 2 out of 5 times, and for the $10 \times 10$ configuration, all runs collapse. Collapse was determined by inspecting the standard 
+deviation of the output over the validation grid. For successful nets, the SD is always above $0.1$, while collapsed nets have SD of about $10^{-5}$ 
+or lower. None of the Soft runs collapsed.
+
+Looking at the RMSE for the different configurations, 
+we can see Soft improving up to 3 layers, plateauing at 5 layers, and seemingly regressing for the $10 \times 10$ 
+configuration. We can confidently state that using more than one layer is beneficial for the Soft configuration.
+For the Hard configuration, that conclusion is not equally obvious. The improvement from one to two layers is significant, but for the 3 layer configuration, 
+the SE is so large it cannot be separated from the single layer configuration. Soft has a similar problem with the $10 \times 10$ configuration, where the 
+SE is too large to make the difference from the $5 \times 16$ configuration, significant. Thus the claim of regression with more layers, has no hold. 
+
+
+Having examined the effect of different structures within the same compute budget, we explored what we could gain from varying the budget. 
+Due to the propensity of the Hard constraints nets to collapse, we chose to explore only configurations with $30$ or $22$ nodes per layer, though it's plausible that 
+fewer layers with fewer nodes could work as well. The Soft constraints net being more forgiving in choice of layers and nodes, led us to choose to explore 10 node layers as 
+well as 30 node layers (Table~\ref{tab:budget}).
+
+
+From the experiment, we can see that most of the results end up in the same region, not reacting strongly to an increased compute budget. 
+For the Hard constraints it seems like the error 
+is improving with more layers when we look at the 30 nodes configurations, though the improvement from 3 to 4 layers is not significant. 
+The 22 nodes configurations are inconclusive. The 2 layer and 3 layer configurations cannot be separated due to the large SE of the 3 layer configuration, 
+somewhat undermining the results for the 30 nodes configurations. 
+For the Soft configuration, we only have a significant improvement from 2 to 3 layers of the 30 node configurations. 
+We did not try to improve further upon this result by introducing more seeds.
+With the collapsing nets and the broad lack of significance, we should be careful to conclude that more layers improves outcomes. This has proven true only for a few 
+specific cases. The increase in compute cost isn't negligible either, and must be taken into account when considering deeper nets.
+
+
+We then increased the density of the training collocation grid dramatically to assess whether this is a better way to improve results (Table \ref{tab:collocation}).
+Surprisingly, the improvement was small for such a large increase in density. Hard showed some improvement, while Soft had none. The conclusion is that for these 
+configurations, the grid density is not the main bottleneck. 
+
+We chose to make a final experiment with the number of training iterations with the $2 \times 22$ net for Hard, and $3 \times 10$ net for Soft, 
+to see if that could yield improved results. As shown in 
+Table \ref{tab:iterations}, we do in fact get an improvement from extending the number of iterations for both methods. We can see that  
+the RMSE is consistently improving up to at least $40,000$ iterations, though the improvement is not significant for Soft constraints. 
+The improvement is not very large compared to other strategies of improving the result, leaving us without a conclusion as to what is the better way to 
+spend compute to improve the error.
+
+
+% Comparing architectures with similar compute budget
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Variations of hidden layers and number of nodes on similar compute budgets.
+    tanh activation function for Hard, GELU for Soft.
+    Mean $\pm$ SE over five seeds. Configurations with collapsed runs excluded.}
+    \label{tab:architecture}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcrr@{}}
+        \hline
+        \shortstack[l]{Layers\\$\times$ nodes} & Rel.\ cost & RMSE Hard & RMSE Soft \\
+        \hline
+        $1\times300$ & 0.91 & $(1.484 \pm 0.078)\cdot10^{-3}$ & $(1.204 \pm 0.042)\cdot10^{-2}$ \\
+        $2\times30$ & 1.00 & $(3.37 \pm 0.14)\cdot10^{-4}$ & $(1.84 \pm 0.37)\cdot10^{-3}$ \\
+        $3\times22$ & 1.04 & $(1.6 \pm 1.3)\cdot10^{-3}$ & $(7.1 \pm 2.1)\cdot10^{-4}$ \\
+        $5\times16$ & 1.08 & collapsed (2/5) & $(7.0 \pm 1.3)\cdot10^{-4}$ \\
+        $10\times10$ & 0.94 & collapsed (5/5) & $(3.0 \pm 1.8)\cdot10^{-3}$ \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+
+% Varying the compute budget by increasing or decreasing the number og layers
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Varying the number of layers at fixed width, exploring how the error plateaus with compute cost.
+    Mean $\pm$ SE over five seeds. Configurations with collapsed runs excluded.}
+    \label{tab:budget}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcr@{}}
+        \hline
+        \shortstack[l]{Layers\\$\times$ nodes} & Rel.\ cost & RMSE \\
+        \hline
+        \multicolumn{3}{@{}l}{\emph{Hard constraints (tanh)}} \\
+        $2\times30$ & 1.00 & $(3.37 \pm 0.14)\cdot10^{-4}$ \\
+        $3\times30$ & 1.91 & $(2.41 \pm 0.19)\cdot10^{-4}$ \\
+        $4\times30$ & 2.82 & $(2.02 \pm 0.19)\cdot10^{-4}$ \\
+        $5\times30$ & 3.73 & collapsed (3/5) \\
+        $2\times22$ & 0.56 & $(3.42 \pm 0.17)\cdot10^{-4}$ \\
+        $3\times22$ & 1.04 & $(1.6 \pm 1.3)\cdot10^{-3}$ \\
+        $4\times22$ & 1.53 & collapsed (1/5) \\
+        $5\times22$ & 2.02 & collapsed (1/5) \\
+        \hline
+        \multicolumn{3}{@{}l}{\emph{Soft constraints (GELU)}} \\
+        $2\times10$ & 0.13 & $(1.07 \pm 0.47)\cdot10^{-2}$ \\
+        $3\times10$ & 0.23 & $(2.9 \pm 1.4)\cdot10^{-3}$ \\
+        $5\times10$ & 0.43 & $(1.21 \pm 0.31)\cdot10^{-3}$ \\
+        $10\times10$ & 0.94 & $(3.0 \pm 1.8)\cdot10^{-3}$ \\
+        $2\times30$ & 1.00 & $(1.84 \pm 0.37)\cdot10^{-3}$ \\
+        $3\times30$ & 1.91 & $(6.5 \pm 1.5)\cdot10^{-4}$ \\
+        $5\times30$ & 3.73 & $(7.3 \pm 2.9)\cdot10^{-4}$ \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+
+
+% Denser collocation grid, one cheap stable net per method
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Exploring the effect of a denser collocation grid on the error.
+    Hard: $2\times22$, tanh. Soft: $3\times10$, GELU. Time includes compilation.
+    Mean $\pm$ SE over five seeds.}
+    \label{tab:collocation}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrr@{}}
+        \hline
+        Method & Grid & Time (s) & RMSE \\
+        \hline
+        Hard & $20\times20$ & 7.0 & $(3.42 \pm 0.17)\cdot10^{-4}$ \\
+        Hard & $101\times51$ & 47.2 & $(2.28 \pm 0.20)\cdot10^{-4}$ \\
+        \hline
+        Soft & $20\times20$ & 8.6 & $(2.9 \pm 1.4)\cdot10^{-3}$ \\
+        Soft & $101\times51$ & 46.8 & $(2.7 \pm 1.3)\cdot10^{-3}$ \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+
+% Longer training on the standard 20x20 grid
+\begin{table}[t]
+    \centering
+    \small
+    \caption{Examining the development of RMSE beyond 5000 iterations.
+    Hard: $2\times22$, tanh. Soft: $3\times10$, GELU. Mean $\pm$ SE over five seeds.}
+    \label{tab:iterations}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrr@{}}
+        \hline
+        Iterations & RMSE Hard & RMSE Soft \\
+        \hline
+        $5000$  & $(3.42 \pm 0.17)\cdot10^{-4}$ & $(2.9 \pm 1.4)\cdot10^{-3}$ \\
+        $10000$ & $(2.34 \pm 0.14)\cdot10^{-4}$ & $(1.6 \pm 1.0)\cdot10^{-3}$ \\
+        $20000$ & $(1.671 \pm 0.053)\cdot10^{-4}$ & $(9.1 \pm 5.1)\cdot10^{-4}$ \\
+        $40000$ & $(1.234 \pm 0.048)\cdot10^{-4}$ & $(4.6 \pm 2.0)\cdot10^{-4}$ \\
+        \hline
+    \end{tabular*}
+\end{table}

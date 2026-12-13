@@ -1,0 +1,36 @@
+% =====================================================================
+% CRITICAL EVALUATION (part f)
+% LLM declaration: see the appendix "Use of AI/LLM tools".
+% =====================================================================
+
+\section*{Critical assessment and conclusions}
+
+\emph{Classical scheme.} Throughout the experiments it is obvious that the Euler solution does better than the neural nets both on accuracy and compute cost. 
+By adjusting the density of the grid, we can get arbitrarily close to the analytical solution, for a compute cost vastly less than what is required to train 
+a neural net with equivalent performance. Moreover, the solution has predictable error, unlike the nets, which we have seen are highly sensitive to initialization, 
+and can display much variation between seeds. The Euler algorithm is deterministic and only dependent on the accuracy of the initial and boundary conditions, 
+as well as the chosen grid density. The superiority of a classical scheme is not universal, however. The problem we examined was particularly simple, and there exist 
+problems where a classical scheme is very awkward, or computationally infeasible.
+
+\emph{The neural nets.} The Hard and Soft constraints solutions differ in their approach to handling the initial and boundary conditions. 
+They are either forced by the trial function for 
+the Hard constraints, or added to the cost for Soft constraints. The lecture notes recommend using Hard constraints when possible, and our experiments reflect the sentiment. 
+The Hard constraints achieve lower RMSE across most of the experiments for similar compute budgets, except where the Hard approach collapses. 
+
+Both approaches have the same challenge of tuning the hyperparameters. 
+Training the nets is expensive to start with, and the need for tuning hyperparameters multiplies this expense. 
+An exhaustive search across all combinations rapidly becomes prohibitively expensive. 
+
+Even so, we have shown that nets can do a decent job of representing a differential equation. A good choice of hyperparameters will drive the error down, 
+though not as effectively as the Euler approach. It's important to note, however, the challenges we encountered in training. The Adam optimizer makes the 
+training very sensitive to the exact point to stop, as it causes irregular spikes in the training cost. The Hard constraints configuration was plagued by 
+a tendency to collapse for deeper nets. 
+
+When an explicit scheme like the Euler solution is awkward to use, a neural net is a valuable fallback.
+An example is when for the diffusion equation we have only measurements and not the diffusion coefficient. A classical scheme needs this coefficient, while a 
+neural net can find it through training. A problem with many dimensions, like the many-body Schrödinger equation, can also benefit an NN. When the number of 
+dimensions increases, the grid needed for an explicit scheme grows exponentially. We reach a crossover point where a net becomes the cheaper solution \cite[Sec.~9.9]{HjorthJensen2026}.
+
+The neural nets bring no guarantees with them. For a finite-difference scheme we have the convergence theory that tells us $O(\Delta x^2)$. NNs have no equivalent. 
+We're trading a guarantee for flexibility, which is only worth doing when the flexibility is needed \cite[Sec.~9.9]{HjorthJensen2026}. 
+

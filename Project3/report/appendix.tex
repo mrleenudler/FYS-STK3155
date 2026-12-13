@@ -1,0 +1,346 @@
+% =====================================================================
+% APPENDIX: declaration of AI/LLM use
+% =====================================================================
+
+\clearpage
+\appendix
+\section*{Appendix: Calculation of the analytical solution}
+\phantomsection\label{app:analytical}
+The solution is dependent on both variables $x$ and $t$. To solve the differential equation, we assume that the variables are separable, and can be written as
+
+\[
+u(x,t)=T(t)X(x).
+\]
+
+
+We then derive the product with respect to $t$, and twice
+with respect to $x$ to arrive at equation~\eqref{eq:product}.
+
+
+\[
+\frac{\partial u}{\partial t}=T'(t)X(x),
+\qquad
+\frac{\partial^2 u}{\partial x^2}=T(t)X''(x)
+\]
+
+
+\begin{equation}
+\label{eq:product}
+T'(t)X(x)=T(t)X''(x)
+\end{equation}
+
+
+To separate the variables, we divide both sides by $XT$.
+
+\[
+\frac{T'(t)}{T(t)}=\frac{X''(x)}{X(x)}.
+\]
+
+Now the left side is dependent only on the variable $t$, while the right side is dependent only on $x$. This implies that if $t$ changes,
+nothing changes on the right side of the equation, and vice versa for $x$. That must mean that both sides are constant, and we can write them both
+equal to the same constant $k$,
+
+\[
+\frac{T'(t)}{T(t)}
+=
+\frac{X''(x)}{X(x)}
+=k
+\]
+We use this relation to solve $T(t)$:
+
+
+\[
+\frac{1}{T}\frac{dT}{dt}=k
+\]
+
+
+\[
+\int\frac{1}{T}\,dT=\int k\,dt
+\]
+
+\[
+\ln|T|=kt+C
+\]
+
+\[
+|T|=e^{kt+C}=e^C e^{kt}
+\]
+
+\[
+\boxed{T(t)=Ae^{kt}}
+\]
+
+
+We now have an expression with two unknowns, $k$ and $A$. We now turn to solving $X(x)$. 
+To solve the second order differential equation, we use the characteristic equation.
+We guess at the form of the solution, using the fact that the function is the constant $k$ times its own second derivative. 
+We assume the solution to be on the form
+
+\[
+X(x)=e^{rx}
+\]
+
+and hence the double derivative must be
+
+\[
+X''(x)=r^2e^{rx}.
+\]
+
+From this we can see that we have two distinct solutions for $X(x)$.
+
+\[
+r^2e^{rx}=ke^{rx}
+\quad\Longrightarrow\quad
+r^2=k
+\]
+
+\[
+r_1=\sqrt{k},\qquad r_2=-\sqrt{k}.
+\]
+
+
+\[
+X_1(x)=e^{\sqrt{k}x},
+\qquad
+X_2(x)=e^{-\sqrt{k}x}.
+\]
+
+Because both $X_1$ and $X_2$ satisfy $X'' = kX$, the linear combination of them also does so, by the superposition principle.
+
+\[
+\boxed{
+X(x)=C_1e^{\sqrt{k}x}+C_2e^{-\sqrt{k}x}
+}
+\]
+
+We have now added two more unknowns; $C_1$ and $C_2$, while $k$ is the same as before. We now need to apply the boundary conditions to resolve these unknowns.
+We first go to $u(0,t) = 0$, where we find the relation between $C_1$ and $C_2$.
+
+\[
+u(0,t)=T(t)X(0)=0
+\]
+
+\[
+Ae^{kt}(C_1+C_2)=0
+\]
+
+\[
+\boxed{C_2=-C_1}.
+\]
+
+With this relation established, we continue with $u(L,t) = u(1,t) = 0$ to find $k$.
+
+\[
+u(1,t)=Ae^{kt}
+\left(C_1e^{\sqrt{k}}+C_2e^{-\sqrt{k}}\right)=0
+\]
+
+\[
+C_1\left(e^{\sqrt{k}}-e^{-\sqrt{k}}\right)=0.
+\]
+
+Now this looks similar to the Euler form of the sine. If we consider negative $k$ and substitute $k$ for $-\lambda^2$, we get to the sine function, 
+and can establish the value of $k$.
+
+
+\[
+k=-\lambda^2,\qquad \lambda>0
+\]
+
+\[
+\sqrt{k}=i\lambda
+\]
+
+\[
+C_1
+\left(e^{i\lambda}-e^{-i\lambda}\right)=0
+\]
+
+\[
+C_1\cdot 2i\sin(\lambda)=0
+\]
+
+\[
+\sin(\lambda)=0
+\]
+
+\[
+\lambda=n\pi,\qquad n=1,2,3,\ldots
+\]
+
+\[
+\boxed{k=-\pi^2,\qquad \sqrt{k}=i\pi}
+\]
+
+
+Having considered only negative $k$, we should substantiate that other $k$ are not relevant. For $k > 0$ we get that
+
+\[
+C_1\left(e^{\sqrt{k}}-e^{-\sqrt{k}}\right)=0,
+\]
+
+and because $(e^{\sqrt{k}} - e^{-\sqrt{k}})$ is always larger than 0 for positive $k$, this means $C_1 = 0 = C_2$.
+This result cannot satisfy $u(x, 0) = \sin(\pi x)$, and thus needs to be discarded.
+If $k = 0$, we have that $X''(x) = 0$, which means that $X$ must be $X(x) = ax + b$.
+
+\[
+X(0)=b=0,\qquad X(1)=a+b=0
+\]
+
+\[
+\Longrightarrow\quad a=b=0.
+\]
+
+From here, we seek to satisfy the initial condition $u(x,0) = \sin(\pi x)$. We can now utilise $k = -\pi^2$ and $C_2 = -C_1$.
+
+\[
+u(x,0)=A\left(C_1e^{i\pi x}-C_1e^{-i\pi x}\right)
+\]
+
+\[
+=2iAC_1\sin(\pi x)=\sin(\pi x)
+\]
+
+\[
+2iAC_1=1
+\]
+
+\[
+\boxed{A=\frac{1}{2iC_1}.}
+\]
+
+We now have a relation between $A$, $C_1$ and $C_2$. We apply that to the general solution.
+
+\[
+u(x,t)=Ae^{-\pi^2t}
+\left(C_1e^{i\pi x}+C_2e^{-i\pi x}\right)
+\]
+
+\[
+=Ae^{-\pi^2t}C_1
+\left(e^{i\pi x}-e^{-i\pi x}\right)
+\]
+
+\[
+=2iAC_1e^{-\pi^2t}\sin(\pi x)
+\]
+
+\[
+2iAC_1 = 1.
+\]
+
+
+
+
+\section*{Appendix: Additional tables and figures}
+
+% Scan for best lambda loss-weight
+\begin{table}[h!]
+    \centering
+    \small
+    \caption{Validation errors for different penalty weights after 1000 Adam iterations on a $10\times10$ collocation grid.}
+    \label{tab:lambda_validation}
+    \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}rrr@{}}
+        \hline
+        $\lambda$ & PDE MSE & IC+BC MSE \\
+        \hline
+         0 & 0.000001 & 0.374457 \\
+         1 & 0.109487 & 0.003437 \\
+         2 & 0.149380 & 0.001726 \\
+         5 & 0.171896 & 0.000874 \\
+        10 & 0.253381 & 0.001026 \\
+        20 & 0.361959 & 0.000892 \\
+        \hline
+    \end{tabular*}
+\end{table}
+
+% Bytter til én kolonne
+\onecolumngrid
+
+
+
+% Dårlig konvergens for Adam
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.95\columnwidth]{c_scan_convergence.pdf}
+    \caption{Training cost versus iterations for different learning rates and collocation grids using Adam.}
+    \label{fig:scan_convergence}
+\end{figure}
+
+% Broad scan for assessing optimizers
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=\textwidth]{c_optimizer_scan.pdf}
+    \caption{Broad scan to reveal further candidates for optimizer. Plots show training cost with iterations. 
+    Candidates with good convergence and stability were chosen for further examination.}
+    \label{fig:optimizer_scan}
+\end{figure}
+
+
+
+\clearpage
+\section*{Appendix: Use of AI/LLM tools}
+
+\paragraph*{Tools used.} ChatGPT 6 (OpenAI) and Claude Opus 5.5 (Anthropic)
+
+
+\paragraph*{Text.} Contribution levels as defined in the course guidelines.
+
+\vspace{6pt}
+\begin{center}
+    \begin{tabular}{p{0.30\linewidth}cp{0.52\linewidth}}
+        \toprule
+        Section & Level & Notes \\
+        \midrule
+        Abstract & 1 & Spell checked by Claude.\\
+        Introduction & 1 & Spell checked by Claude.\\
+        Methods & 1 & Spell checked by Claude.\\
+        Results & 1 & Spell checked by Claude.\\
+        Critical assessment and conclusions & 1 & Spell checked by Claude.\\
+        Appendix & 1 & Spell checked by Claude. Claude suggested "Calculation of the analytical solution" could be moved from Methods to Appendix.\\
+        \bottomrule
+    \end{tabular}
+\end{center}
+
+\emph{Note on LLM use.} The author has personally written the entirety of the report. All decisions regarding the experiments run are the author's. 
+The analysis of the experiments displayed in the report, was made by the author. The LLMs were consulted as tutors where the author felt the need for 
+a better theoretical foundation. They were particularly helpful on the topic of calculating significance for the results according to the standard errors.
+Claude provided the Latex skeleton for the report.
+
+\paragraph*{Code.} Contribution levels as defined in the course guidelines. Every file has an \texttt{LLM-assisted} note at the top that covers all its functions, and the larger functions carry a short tag that refers to it.
+
+\vspace{6pt}
+\begin{center}
+    \begin{tabular}{lcp{0.62\linewidth}}
+        \toprule
+        File & Level & Description \\
+        \midrule
+        \texttt{architecture\_study.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{lambda\_scan.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{long\_runs.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{nn\_week42.py} & 4 & Written by ChatGPT based on the lecture notebook for week 42\cite{FYSSTK2026week42}. Code commented by Claude. \\
+        \texttt{optimizers\_jax.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude.  \\
+        \texttt{optimizer\_scan.py} & 4 & Written by Claude as per the author's instructions. \\
+        \texttt{part\_b.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{part\_c.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\        
+        \texttt{physics\_model.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude.  \\
+        \texttt{rerun\_all.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{seed\_stats.py} & 4 & Written by Claude as per the author's instructions. \\
+        \texttt{scan\_adam.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{test\_part\_c.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{test\_initialization.py} & 4 & Written by ChatGPT as per the author's instructions. Revised by Claude. \\
+        \texttt{verify\_pinn.py} & 4 & Written by Claude as per the author's instructions. \\
+        \bottomrule
+    \end{tabular}
+\end{center}
+ 
+
+
+
+
+
+
+
+
+
+

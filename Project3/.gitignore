@@ -1,0 +1,42 @@
+# Project 3: only Code/ and report/ (with main.pdf) belong in the repository.
+
+# Notes and planning documents (kept locally, not delivered)
+*.odt
+.~lock.*
+Code/NOTATER_til_skriving.md
+
+# Course material: assignment text, lecture notebooks, exercises, data
+Project3.tex
+Project3.pdf
+Project3.ipynb
+Project3.do.txt_
+week4*.ipynb
+week4*.pdf
+exercisesweek*.ipynb
+9-*.pdf
+mnist.npz
+
+# Local spreadsheets made from results
+Code/results/*.ods
+
+# Generated, machine-specific or temporary
+# (Code/cache/ is kept in the repository: trained weights, about 1 MB, so that
+#  rerun_all.py reproduces every number without retraining.)
+__pycache__/
+.venv/
+*.pyc
+*.nbi
+*.nbc
+_to_delete/
+
+# LaTeX build files (main.pdf is kept)
+report/*.aux
+report/*.log
+report/*.out
+report/*.blg
+report/*.bbl
+report/*.synctex.gz
+report/*Notes.bib
+
+# Review diffs from Claude (local only)
+*.diff

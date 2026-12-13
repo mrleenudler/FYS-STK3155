@@ -1,0 +1,271 @@
+
+\section*{Methods}
+
+\emph{The setup.} For this task we consider the one-dimensional heat equation to determine the temperature distribution over time in a homogeneous rod. 
+The rod is of length $L = 1$, and for the boundary conditions, we have that the ends of the rod are held at temperature zero; ($u(0, t) = u(L, t) = 0$), and
+the initial temperature distribution is given as $u(x,0) = \sin(\pi x)$.
+
+\subsection*{The analytical heat equation}
+
+\emph{The analytical solution.} For the 1D problem\cite[Sec.~9.7]{HjorthJensen2026} we have that
+
+\[
+\frac{\partial^2 u(x,t)}{\partial x^2}
+=
+\frac{\partial u(x,t)}{\partial t}
+\]
+
+This relationship stems from Fourier's law\cite{Fourier1822}, which states that heat flows from an area of higher temperature to an area of lower temperature, 
+and from conservation of energy. Note that we set the thermal diffusivity to 1, as we're working with a normalised equation, and not a specific problem. 
+
+The solution is found by separation of variables (\hyperref[app:analytical]{Appendix: Calculation of the analytical solution})
+
+\[
+\boxed{u(x,t)=e^{-\pi^2t}\sin(\pi x)}
+\]
+
+\subsection*{The Forward Euler Formula}
+
+
+The forward Euler formula is the discrete, iterative solution to the heat equation \cite[Secs.~9.4--9.5]{HjorthJensen2026}. 
+The formula identifies how the temperature of one grid point of the system changes with each small timestep, depending on the temperature of the neighbouring grid points.
+The formula lets us identify the temperature for the next time step by once again using the relation between the derivatives.   
+
+\[
+\frac{u_i^{j+1}-u_i^j}{\Delta t}
+=
+\frac{u_{i+1}^j-2u_i^j+u_{i-1}^j}{(\Delta x)^2}
+\]
+
+Multiplying both sides by $\Delta t$ and isolating $u_i^{j+1}$:
+
+
+\[
+u_i^{j+1}
+=
+u_i^j+
+\frac{\Delta t}{(\Delta x)^2}
+\left(u_{i+1}^j-2u_i^j+u_{i-1}^j\right)
+\]
+
+We separate the right side into one term containing the unit in question, and another term containing the neighbouring units:
+
+\[
+\boxed{
+u_i^{j+1}
+=
+\left(1-\frac{2\Delta t}{(\Delta x)^2}\right)u_i^j
++
+\frac{\Delta t}{(\Delta x)^2}
+\left(u_{i+1}^j+u_{i-1}^j\right)
+}
+\]
+
+
+\emph{Stability.} The stability criterion $\Delta t / \Delta x^2 \leq 1 / 2$ informs us for which combinations of $\Delta t$ and $\Delta x^2$ the iterative algorithm is stable. 
+The intuition is that when we examine grid points that are more closely spaced, it takes less time for the heat diffusion from the neighbouring regions to diffuse 
+through the point under consideration, and to start influencing the next point in line, hence we need a smaller $\Delta t$. 
+
+When we interpret the formula from the previous section, we can see that the first part of the formula denotes how much of the temperature from the point under 
+consideration influences the temperature in the next timestep. Likewise, the second term describes the influence from the neighbouring points. 
+Beyond the stability criterion, we experience that the current temperature has a negative influence on the temperature of the next timestep, and the neighbouring 
+points can provide an influence larger than their average. A simple thought experiment exposes this. Assume three grid points are at temperatures $\{10, 0, 10\}$, and 
+$\Delta t / \Delta x^2 = 10$. The middle point, being at $0$, does not have any positive or negative contribution to its own temperature at the next timestep. 
+The neighbouring points, however, contribute a total of 200 degrees. This is of course, unphysical, and we see increasing oscillations in the algorithm.
+
+For part b) we used $\Delta x$'s of $1/10$ and $1/100$. For these to satisfy the stability criterion, we need $\Delta t$'s of at most $1/200$ and $1/20,000$, 
+preferably more. 
+
+
+\subsection*{Verifying the Forward Euler algorithm} 
+
+We tested the Forward Euler algorithm against the analytical solution for $\Delta x = 1/10$ and $\Delta x = 1/100$ at time points $t_1 = 0.055$ and $t_2 = 0.305$. 
+We chose the time points by solving the analytical equation for $60\%$ and $5\%$ of the maximum amplitude (i.e. for $x = 0.5$), 
+and choosing the next closest point in time common for all runs. We chose the $\Delta t$'s as $1/10$ 
+of the stability limit to reduce potential risk of influence from same. We ran the algorithm until $t = 0.5$. 
+
+
+
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{b_profiles.pdf}
+    \caption{Analytical and numerical solutions at $t_1$ and $t_2$.}
+    \label{fig:profiles}
+\end{figure*}
+
+
+\subsection*{The neural network solutions}
+
+An NN can take the place of the analytical solution for predicting the temperature at points $x$ for time $t$ 
+when the analytical 
+solution is not readily available. 
+The universal approximation theorem\cite{Leshno1993} states that we can approximate any continuous function with a neural network with non-polynomial activations, 
+as accurately as we desire\cite[Sec.~8.4]{HjorthJensen2026}.
+The challenge in this case, is rather that we have no data points to train the NN on. What we have instead, is the physical relation $u_{xx} = u_t$. The consequence of this, is 
+that the net needs to be able to calculate the double derivative of $u$. Since the double derivative of the ReLU function is always 0, it is ruled out as an activation 
+function, and we must choose another one. Tanh is a good alternative, as it has a useful second derivative, and gradients that are steeper than sigmoid. In addition to 
+selecting an appropriate activation function, we need a way to encode the constraints for the net as well. We examine two ways of doing that:
+
+\emph{Hard-coded constraints.} When we hard-code constraints into the net, we create a trial solution $g_t$ \cite{Lagaris1998}. This trial solution is designed in such a way as to 
+always meet the constraints for the appropriate inputs. The general form is 
+
+\[
+    g_t = h(x) + B(x)N(x).
+    \]
+    
+    Here $N(x)$ is the NN itself, while $h(x)$ represents the constraints. The purpose of $B(x)$ is to deactivate $N$ when the constraints are active. 
+    The proposed solution to the heat equation takes the form
+    
+    % (1-t) er fjernet fra formelen ift. forelesnignotatene.
+    \[
+        u_{\mathrm{trial}}(x,t) = \sin(\pi x) + x(1-x)tN(x,t).
+        \]
+        
+        Here $h(x)$ equals $\sin(\pi x)$. It meets all constraints, both the initial condition at $t = 0$, as it's always active, and the boundary conditions of $u(0, t) = u(1, t) = 0$.
+        For the same conditions, $x(1 - x)t$ in the role of $B(x)$, eliminates $N(x, t)$. With the initial and boundary conditions accounted for, we construct the cost function 
+        from the requirement that  $u_{xx} = u_t$.
+        
+        \[
+            C(\theta) = \frac{1}{n}\sum_{i=1}^{n}
+            \left(u_{xx}(x_i,t_i;\theta)-u_t(x_i,t_i;\theta)\right)^2
+            \]
+
+            The derivatives of $u(x, t)$ are 
+            \[
+                \frac{\partial u_{\mathrm{trial}}}{\partial t}
+                = x(1-x)\left(N+t\frac{\partial N}{\partial t}\right).
+                \]
+                
+                \begin{align*}
+    \frac{\partial^2 u_{\mathrm{trial}}}{\partial x^2}
+    = {}& -\pi^2\sin(\pi x) \\
+    &+t\left[-2N+2(1-2x)\frac{\partial N}{\partial x}+x(1-x)\frac{\partial^2 N}{\partial x^2}\right].
+\end{align*}
+                        
+We don't need to implement these manually, as JAX\cite{Jax2018} derives them through automatic differentiation, which produces exact derivatives. 
+
+
+\emph{Soft constraints.} Soft constraints don't build the constraints into the main function, but rather add them to the cost function. 
+We split the cost function into three parts, each to address their own regions of the input space. 
+
+\[
+    C = C_{\mathrm{PDE}} + \lambda
+    \left(C_{\mathrm{IC}} + C_{\mathrm{BC}}\right).
+    \]
+    
+    \begin{align*}
+        C_{\mathrm{PDE}}
+        &= \frac{1}{n}\sum_i
+        \left(\partial_t N - \partial_x^2 N\right)^2, \\[6pt]
+        C_{\mathrm{IC}}
+        &= \frac{1}{n}\sum_i
+        \left(N(x_i,0)-\sin(\pi x_i)\right)^2, \\[6pt]
+        C_{\mathrm{BC}}
+        &= \frac{1}{n}\sum_i
+        \left(N(0,t_i)^2+N(1,t_i)^2\right).
+    \end{align*}
+    
+The cost function now only applies to the net itself, as we're not designing a trial function using soft constraints.
+
+This is called a Physics Informed Neural Network (PINN)\cite{Raissi2019}.
+
+
+\emph{Choosing between them.} When weighing the Hard and Soft constraints approaches against each other, we need to consider the particulars of our problem. First and foremost, whether we're at 
+all able to build a proper trial solution. If we are not, the alternative is automatically given. Then we should consider if the conditions are critical or nice to have. 
+The Hard constraints force the conditions, and are absolutely to be preferred if they are critical to the solution. As for the Soft conditions, one big advantage is 
+ease of implementation. One does not need to design the trial solution accounting for each and every condition, but rather add a weighted contribution to the cost. This, 
+on the other hand, triggers the need for more tuning with the associated cost of attention and compute. If we need to add more constraints, that translates to a new trial 
+function for the Hard constraints, and a new round of tuning for the Soft constraints.  
+
+
+\subsection*{The NN setup}
+
+We initially set up the NNs with two hidden layers with 30 nodes each, and with the $tanh$ activation function, as this was the setup used in the lecture notes \cite[Sec.~9.7]{HjorthJensen2026}.
+We initialised the weights using Xavier normal initialization, as this is recommended for the tanh activation function \cite{Glorot2010}. 
+We used this setup to find a candidate for the lambda-weight for the Soft cost, tune the hyperparameters, and choose optimiser for each of the Soft and Hard 
+constraints setup. For the initial configurations, we trained on a uniform $20 \times 20$ grid. 
+
+
+The configurations we arrived at were Momentum\cite[Sec.~4.6]{HjorthJensen2026} with $\gamma = 0.01$ for the Hard constraints, and Adam\cite{Kingma2015}  with $\gamma = 0.001$ 
+for the Soft constraints, where the lambda-weight for the initial condition and boundary condition was $\lambda = 5$. 
+The difficulty of finding good parameters for both methods, makes it the natural choice to optimise them individually, but with comparable budgets of compute.
+
+
+\subsection*{Evaluation of the NNs}
+
+We compared the Hard and Soft constraints approaches to each other on a $41 \times 41$ grid, to make sure we validated on points not trained on. 
+We then compared them to the Euler solution and the analytical solution. We did the comparison by looking at the error of the temperature for each method, 
+as well as the run time. For comparison between the NNs and the Euler solutions with the analytical solution,
+we evaluated the RMSE of the temperature on an $11 \times 101$ grid of test points. We chose this grid to match the grids used for the Euler solutions.
+This is fair, as the Euler solutions produce results in discrete points, while the nets produce a function that can be evaluated in any point.
+For comparison at points $t_1$ and $t_2$ specifically, we evaluated the NNs on a grid of $101$ x-values, same as the Euler solution for $\Delta x = 1/100$, while 
+the coarser $\Delta x = 1/10$ retained its resolution. This neither leaves a false impression of the accuracy of the latter, nor hides details of the former. 
+
+% Hvor kommer feilen fra? 
+
+It is important to realise that the compute cost is radically different for the neural nets and for finite-difference approaches. 
+With the finer grid, the Euler approach requires 
+about ten million calculations (Equation \eqref{eq:calc_euler}). We trained the NNs, on the other hand, with $5000$ iterations on $400$ collocation points. Each forward pass 
+on the $2 \times 30$ hidden nodes is close to $1,000$ calculations, with backprop about twice for a regular cost function. For our case, we also need to add the derivatives 
+needed specifically for the NNs, as well as the somewhat costly tanh activation functions. Multiplied with the points and iterations, we're in the vicinity of 
+$1,000,000,000$ calculations. This is not an attempt at pinning down a precise relationship between the two, just to illustrate the gap in compute cost.  
+
+
+\[
+\frac{x}{\Delta x}  \times \frac{t}{\Delta t}
+\]
+
+\begin{equation}
+\label{eq:calc_euler}
+\frac{1}{1/100}  \times \frac{0.5}{1/200,000} = 10,000,000
+\end{equation}
+
+% Kommenterer testing mot analytisk løsning
+Then we varied the activation functions, number of layers and hidden nodes of the NNs to study their effect on the solution. These tests are quite compute intensive, 
+so we explored a selection of architectures, rather than searching exhaustively over all reasonable combinations. For this part, we compare the results to the 
+analytical solution. This is the appropriate comparison when we seek insight into the effect of the different architectures, rather than search hyperparameters to 
+choose a model, as in the latter case, the analytical solution would commonly not be available. 
+
+We start by exploring the effect of the activation functions on the $2 \times 30$ net 
+we have already used so far, with the same grid and number of training iterations. For the best result of activation function, we vary the number of layers and nodes.
+
+The activation functions tested, in addition to $tanh$, were $ReLU$, $sigmoid$, $GELU$ and $Softplus$ \cite[Sec.~8.6]{HjorthJensen2026}. 
+We initialised sigmoid and tanh using Xavier normal initialization\cite{Glorot2010}, and  ReLU, GELU and Softplus using He normal initialisation \cite{He2015}. 
+The latter three all have approximately the same profile, with a gradient approaching $1$ for large positive values, and close to zero for negative values, 
+so it makes sense that they use the same initialization.
+
+We expected ReLU to do the worst of the ensemble. We did not expect it to 
+do well because of the need for the second derivative in $u_{xx}$. The second derivative of ReLU is always zero, due to its linear nature. Nor did we expect sigmoid to be 
+an improvement upon tanh either, as the shape of the activation function is very similar except for tanh having a steeper gradient. This means using the sigmoid will probably 
+have a larger vanishing gradient problem and result in slower learning, or perhaps stagnation. GELU\cite{Hendrycks2016} (\ref{eq:GELU}) and Softplus (\ref{eq:Softplus}) both combine a 
+smooth curve like the tanh with a persistent gradient like the ReLU, potentially making them good alternatives to the tanh activation function. The primary difference 
+between Softplus and GELU, is in their second derivatives. Softplus is convex, and has a positive second derivative everywhere, while GELU has curvature that results in 
+both positive and negative second derivatives. This difference, however, can be counteracted by the weights, so it's not given beforehand which of them is the more 
+appropriate. 
+
+
+
+\begin{equation}
+    \operatorname{GELU}(z) = z\Phi(z) 
+    \label{eq:GELU}
+\end{equation}
+
+\begin{equation}
+    \operatorname{Softplus}(z) = \ln(1+e^z)
+    \label{eq:Softplus}
+\end{equation}
+
+
+\subsection*{Verifying the neural net implementations} 
+
+We used the analytical solution to test that the auto-derivation and the cost work as expected. 
+When doing this, we should see close to zero cost for both Hard and Soft constraints approaches, 
+at the same time verifying both the calculations of the $u_{xx}$ and $u_t$ and the respective cost functions. The output of the cost function amounted to 
+$4.65 \cdot 10^{-32}$ for the Soft, and  $3.72 \cdot 10^{-32}$ for the Hard constraints, which are rounding errors away from zero.
+We also verified the boundary and initial conditions of the trial function of the Hard constraints specifically. The test uses an untrained Hard constrained net and checks 
+the values along the boundary and initial conditions. The test also measures the largest value for $|N|$, verifying that it's the trial function forcing the results, and 
+not the $N$-part itself. For the initial condition, $\max |u - \sin(\pi x)|$ at $t = 0$ was exactly $0$, and for the boundary conditions,  $\max |u|$ at $x = 0$ and $x = 1$ was
+$1.22 \cdot 10^{-16}$, both confirming the trial function works as expected, compared to $\max |N|$ being $0.07$ for the same areas.
+
+% Rapporter prøvefunksjontesten som allerede finnes. Det koster bare en setning. 
